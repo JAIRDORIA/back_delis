@@ -3177,7 +3177,7 @@
           "Ventas"
         ],
         "summary": "Actualizar detalle de una venta",
-        "description": "Reemplaza el detalle; conserva combo_productos en combos personalizados.",
+        "description": "Reemplaza el detalle; conserva combo_productos en combos personalizados. También puede editar la dirección propia de este pedido (no modifica la del cliente).",
         "security": [
           {
             "BearerAuth": []
@@ -3229,6 +3229,13 @@
                         "precio_unitario"
                       ]
                     }
+                  },
+                  "direccion_entrega": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 255,
+                    "description": "Dirección propia de este pedido (no modifica la del cliente). Si se omite, se conserva la actual; vacío o null la limpia para que cocina use la dirección del cliente.",
+                    "example": "Calle 10 #5-23"
                   }
                 },
                 "required": [

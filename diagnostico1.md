@@ -405,3 +405,15 @@ Nueva métrica para la gráfica "Productos sin movimiento". **Sin cambios de esq
 
 ### Verificación
 `py_compile` de los 3 archivos Python; `swagger.json` parsea con `json.load`; `app.url_map` registra `/productos/sin-movimiento`; prueba con cursor falso (sin BD) del shape de respuesta, orden, `nunca_vendido`, stock y placeholders parametrizados (2 en el `COUNT`, 3 en el `SELECT`).
+
+---
+
+**Actualización 2026-12-07 (dirección del pedido editable en el modal de venta):**
+
+`PUT /ventas/<id>/detalle` ahora acepta `direccion_entrega` opcional, para editar la dirección **propia del pedido** sin modificar la del cliente. **Sin cambios de esquema ni migración SQL**: la columna `ventas.direccion_entrega` ya existía y se usaba en `POST /ventas` y en el panel de cocina.
+
+- `controllers/venta_controller.py` → `cntActualizarDetalle`: valida el campo (texto, `strip`, máx. 255; `""`/`null` → `NULL`) y distingue **ausente** (conserva la actual) de **presente** (actualiza) con `"direccion_entrega" in data`.
+- `services/ventas_services.py` → `actualizar_detalle_venta(id, nuevo_detalle, valor_domicilio=None, direccion_entrega=None, actualizar_direccion=False)`: agrega `direccion_entrega = %s` al `UPDATE ventas` solo cuando `actualizar_direccion=True`. No se toca `clientes.direccion` ni se aplica la regla del POST que copia la dirección al cliente. Misma transacción, `FOR UPDATE`, `cursor_ctx` y `commit` existentes.
+- `swagger.json` → campo documentado en el body de `PUT /ventas/{id}/detalle`.
+- Docs → `ESTRUCTURA_PROYECTO.md` y `SnackFlow_contexto (1).md` (sección 13).
+- Verificación: `py_compile` de controller y service; `swagger.json` parsea con `json.load`. Pendiente prueba contra BD de prueba (editar, leer detalle, ver cocina y confirmar que el cliente no cambió).
