@@ -437,7 +437,8 @@ def serie_diaria_ventas(modo="corte", dias=30):
     }
 
 
-def actualizar_detalle_venta(id, nuevo_detalle, valor_domicilio=None):
+def actualizar_detalle_venta(id, nuevo_detalle, valor_domicilio=None,
+                             direccion_entrega=None, actualizar_direccion=False):
     with cursor_ctx() as c:
         # Verificar que la venta existe y está pendiente. FOR UPDATE evita
         # que entren abonos concurrentes mientras se validan los ya pagados.
@@ -511,9 +512,20 @@ def actualizar_detalle_venta(id, nuevo_detalle, valor_domicilio=None):
             ))
 
         # Actualizar total = detalle + domicilio efectivo, y el domicilio.
-        c.execute("""
-            UPDATE ventas SET total = %s, valor_domicilio = %s WHERE id = %s
-        """, (nuevo_total_detalle + valor_domicilio, valor_domicilio, id))
+        # direccion_entrega solo se escribe si vino en el body (ausente =
+        # conserva la actual; vacio se normaliza a NULL en el controller).
+        # NUNCA se toca clientes.direccion: es la direccion propia del pedido.
+        if actualizar_direccion:
+            c.execute("""
+                UPDATE ventas
+                SET total = %s, valor_domicilio = %s, direccion_entrega = %s
+                WHERE id = %s
+            """, (nuevo_total_detalle + valor_domicilio, valor_domicilio,
+                  direccion_entrega, id))
+        else:
+            c.execute("""
+                UPDATE ventas SET total = %s, valor_domicilio = %s WHERE id = %s
+            """, (nuevo_total_detalle + valor_domicilio, valor_domicilio, id))
 
         current_app.mysql.connection.commit()
 

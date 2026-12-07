@@ -196,7 +196,24 @@ def cntActualizarDetalle(id):
                 return jsonify({"mensaje": "valor_domicilio debe tener máximo 2 decimales"}), 400
             valor_domicilio = round(valor_domicilio, 2)
 
-        resultado = actualizar_detalle_venta(id, detalle, valor_domicilio)
+        # direccion_entrega: opcional y SOLO de este pedido (no toca la del
+        # cliente). Ausente = conserva la actual; "" o null = la limpia (cocina
+        # vuelve a usar la direccion del cliente).
+        actualizar_direccion = "direccion_entrega" in data
+        direccion_entrega = data.get("direccion_entrega")
+        if actualizar_direccion:
+            if direccion_entrega is not None and not isinstance(direccion_entrega, str):
+                return jsonify({"mensaje": "direccion_entrega debe ser texto"}), 400
+            if isinstance(direccion_entrega, str):
+                direccion_entrega = direccion_entrega.strip()
+                if len(direccion_entrega) > 255:
+                    return jsonify({"mensaje": "direccion_entrega no puede superar los 255 caracteres"}), 400
+                if direccion_entrega == "":
+                    direccion_entrega = None
+
+        resultado = actualizar_detalle_venta(
+            id, detalle, valor_domicilio, direccion_entrega, actualizar_direccion
+        )
         if resultado is None:
             return jsonify({"mensaje": f"La venta con id {id} no existe o no está pendiente"}), 404
  
