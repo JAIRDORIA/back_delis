@@ -32,6 +32,28 @@ def _validar_activo(valor):
     return None, "El campo activo debe ser 0 o 1"
 
 
+TOPE_PRODUCTOS_ASIGNADOS = 200
+
+
+def _validar_producto_ids(valor):
+    """
+    Lista de ids de productos que hace el empleado. Devuelve (lista sin
+    duplicados conservando el orden, error). Lista vacia = sin asignaciones.
+    """
+    if not isinstance(valor, list):
+        return None, "producto_ids debe ser una lista de ids"
+    if len(valor) > TOPE_PRODUCTOS_ASIGNADOS:
+        return None, f"producto_ids no puede tener más de {TOPE_PRODUCTOS_ASIGNADOS} productos"
+
+    ids = []
+    for item in valor:
+        if isinstance(item, bool) or not isinstance(item, int) or item <= 0:
+            return None, "Cada producto_id debe ser un entero mayor a 0"
+        if item not in ids:
+            ids.append(item)
+    return ids, None
+
+
 def _status_para_error(error):
     low = error.lower()
     if "no encontrado" in low:
@@ -70,7 +92,7 @@ def cntListadoActivos():
 
 
 def cntRegistro():
-    """POST /empleados/  (admin)  body {nombre}"""
+    """POST /empleados/  (admin)  body {nombre, producto_ids?: [int]}"""
     if not request.is_json:
         return jsonify({"mensaje": "El cuerpo debe ser JSON"}), 400
 
@@ -85,8 +107,14 @@ def cntRegistro():
     if error:
         return jsonify({"mensaje": error}), 400
 
+    producto_ids = []
+    if data.get("producto_ids") is not None:
+        producto_ids, error = _validar_producto_ids(data.get("producto_ids"))
+        if error:
+            return jsonify({"mensaje": error}), 400
+
     try:
-        dato, error = registro_empleado(nombre)
+        dato, error = registro_empleado(nombre, producto_ids)
         if error:
             return jsonify({"mensaje": error}), _status_para_error(error)
 
@@ -96,7 +124,10 @@ def cntRegistro():
 
 
 def cntActualizar(id):
-    """PUT /empleados/<id>  (admin)  body {nombre} y/o {activo}"""
+    """
+    PUT /empleados/<id>  (admin)  body {nombre} y/o {activo} y/o {producto_ids}.
+    producto_ids ausente = no tocar asignaciones; lista (incluso []) = reemplazarlas.
+    """
     if id <= 0:
         return jsonify({"mensaje": "El id debe ser mayor a 0"}), 400
 
@@ -109,9 +140,10 @@ def cntActualizar(id):
 
     tiene_nombre = "nombre" in data
     tiene_activo = "activo" in data
+    tiene_productos = "producto_ids" in data
 
-    if not tiene_nombre and not tiene_activo:
-        return jsonify({"mensaje": "Debe enviar al menos 'nombre' o 'activo'"}), 400
+    if not tiene_nombre and not tiene_activo and not tiene_productos:
+        return jsonify({"mensaje": "Debe enviar al menos 'nombre', 'activo' o 'producto_ids'"}), 400
 
     nombre = None
     if tiene_nombre:
@@ -125,8 +157,16 @@ def cntActualizar(id):
         if error:
             return jsonify({"mensaje": error}), 400
 
+    producto_ids = None
+    if tiene_productos:
+        producto_ids, error = _validar_producto_ids(data.get("producto_ids"))
+        if error:
+            return jsonify({"mensaje": error}), 400
+
     try:
-        dato, error = actualizar_empleado(id, nombre=nombre, activo=activo)
+        dato, error = actualizar_empleado(
+            id, nombre=nombre, activo=activo, producto_ids=producto_ids
+        )
         if error:
             return jsonify({"mensaje": error}), _status_para_error(error)
 

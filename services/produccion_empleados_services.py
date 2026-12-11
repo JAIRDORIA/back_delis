@@ -14,16 +14,38 @@ LIMITE_PENDIENTES = 200
 #  PRODUCTOS PARA EL SELECTOR
 # ─────────────────────────────────────────────
 
-def listado_productos_activos():
+def listado_productos_activos(empleado_id=None):
     """
     Productos activos (borrado logico: activo = 1) para el selector del panel
     de produccion. Es lo unico de productos que puede leer el rol 'produccion'.
+
+    Con `empleado_id`: cada producto trae `asignado` (lo hace ese empleado,
+    tabla empleado_productos) y los asignados van primero. Sin asignaciones,
+    o sin `empleado_id`, todos salen con asignado = False (el panel muestra
+    todos). Devuelve None si el empleado no existe o esta inactivo.
     """
     with cursor_ctx() as c:
-        c.execute(
-            "SELECT id, nombre, unidades_por_bandeja FROM productos "
-            "WHERE activo = 1 ORDER BY nombre"
-        )
+        if empleado_id is None:
+            c.execute(
+                "SELECT id, nombre, unidades_por_bandeja, 0 FROM productos "
+                "WHERE activo = 1 ORDER BY nombre"
+            )
+        else:
+            c.execute("SELECT id FROM empleados WHERE id = %s AND activo = 1", (empleado_id,))
+            if c.fetchone() is None:
+                return None
+            c.execute(
+                """
+                SELECT p.id, p.nombre, p.unidades_por_bandeja,
+                       (ep.producto_id IS NOT NULL) AS asignado
+                FROM productos p
+                LEFT JOIN empleado_productos ep
+                       ON ep.producto_id = p.id AND ep.empleado_id = %s
+                WHERE p.activo = 1
+                ORDER BY asignado DESC, p.nombre
+                """,
+                (empleado_id,)
+            )
         filas = c.fetchall()
 
     return [
@@ -31,6 +53,7 @@ def listado_productos_activos():
             "id":                   f[0],
             "nombre":               f[1],
             "unidades_por_bandeja": f[2],
+            "asignado":             bool(f[3]),
         }
         for f in filas
     ]

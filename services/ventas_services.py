@@ -995,6 +995,23 @@ def actualizar_venta(id, fecha_entrega, estado):
             return None
         estado_anterior = venta_anterior[0]
 
+        # Reprogramacion: si cocina ya la habia marcado entregada y el admin
+        # cambia la fecha/hora de entrega dejandola pendiente, se quita la
+        # marca para que el pedido vuelva al panel de cocina en su nueva hora
+        # (y salga del aviso "por confirmar"). Va ANTES del UPDATE principal
+        # para comparar contra la fecha_entrega vieja. Si la fecha no cambia,
+        # no hace nada.
+        if estado == 'pendiente':
+            c.execute("""
+                UPDATE ventas
+                SET entregada_cocina_at = NULL,
+                    entregada_cocina_por = NULL
+                WHERE id = %s
+                  AND estado = 'pendiente'
+                  AND entregada_cocina_at IS NOT NULL
+                  AND NOT (fecha_entrega <=> %s)
+            """, (id, fecha_entrega))
+
         # El total NO se escribe aca: lo calcula POST /ventas o
         # PUT /ventas/<id>/detalle. El "total" del payload se ignora.
         c.execute("""

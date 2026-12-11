@@ -417,3 +417,44 @@ Nueva métrica para la gráfica "Productos sin movimiento". **Sin cambios de esq
 - `swagger.json` → campo documentado en el body de `PUT /ventas/{id}/detalle`.
 - Docs → `ESTRUCTURA_PROYECTO.md` y `SnackFlow_contexto (1).md` (sección 13).
 - Verificación: `py_compile` de controller y service; `swagger.json` parsea con `json.load`. Pendiente prueba contra BD de prueba (editar, leer detalle, ver cocina y confirmar que el cliente no cambió).
+
+---
+
+**Actualización 2026-12-11 (pedido reprogramado no reaparece en cocina):**
+
+- **Causa:** `GET /pedidos-cocina/` filtra `entregada_cocina_at IS NULL`. Al editar la hora con `PUT /ventas/<id>` la marca de cocina quedaba puesta, así que el pedido seguía oculto en el panel y seguía en el aviso "por confirmar".
+- **Fix:** `services/ventas_services.py` → `actualizar_venta`: si el estado final es `pendiente`, ejecuta antes del UPDATE principal `UPDATE ventas SET entregada_cocina_at = NULL, entregada_cocina_por = NULL WHERE id = %s AND estado = 'pendiente' AND entregada_cocina_at IS NOT NULL AND NOT (fecha_entrega <=> %s)` (parametrizado, mismo `cursor_ctx` y `commit`).
+- **Por qué no anular:** anular deja `total_abonado = 0` y obliga a crear otra venta y re-registrar abonos (posible doble ingreso en el corte); además se pierde la trazabilidad del pedido original.
+- **Sin cambios de esquema.** Docs: `SnackFlow_contexto (1).md` (secciones 7 y 14).
+- Verificación: `py_compile`. Pendiente prueba en BD de prueba (marcar en cocina → cambiar hora → ver que reaparece y sale de por-confirmar).
+
+---
+
+**Actualización 2026-12-11 (búsqueda `q` en `GET /combos/`):**
+
+- **Problema:** el listado paginaba sin `ORDER BY` y sin búsqueda. El frontend solo cargaba la página 1 (15 o 50 combos) y filtraba en el navegador, así que los combos posteriores no aparecían, ni siquiera buscándolos. `page < 1` provocaba un 500 (OFFSET negativo) y `per_page` no tenía tope.
+- **Fix:**
+  - `controllers/combos_controller.py` → `get_combos`: lee `q` (con `strip`; vacío se trata como `None`) y valida `page ≥ 1`, `per_page` 1–200 y `q` de 100 caracteres como máximo. Si algo no cumple, responde 400 con `mensaje`.
+  - `services/combos_services.py` → `listado_combos(page, per_page, busqueda=None)`: agrega `AND nombre LIKE %s` parametrizado al `COUNT` y al `SELECT`, más `ORDER BY id ASC`, y agrega `total_paginas` a la respuesta. Usa el mismo `cursor_ctx`.
+  - `swagger.json` → parámetro `q`, límites de `per_page`, `total_paginas` y respuesta 400.
+- **Compatibilidad:** el shape no cambia (solo se agrega `total_paginas`). Las llamadas actuales del frontend (`page=1`, `per_page` 15/50) siguen funcionando.
+- **Sin cambios de esquema.** Docs: `SnackFlow_contexto (1).md` (sección 15) y `ESTRUCTURA_PROYECTO.md`.
+- **Verificación:** `py_compile`, `swagger.json` parsea y prueba del service con un cursor simulado (SQL y parámetros generados correctos, `total_paginas` = 3 para 23 combos con `per_page=10`). Falta probar contra la BD de prueba.
+
+---
+
+**Actualización 2026-12-11 (productos asignados por empleado de producción):**
+
+- **Pedido:** al crear o editar un empleado, el admin define qué productos hace. En el panel de producción esos productos salen primero, y el empleado puede elegir otros.
+- **Esquema (manual):** `migracion_empleado_productos.sql` crea `empleado_productos (empleado_id, producto_id)` con PK compuesta y FKs; el tipo de las columnas se copia de `information_schema`. Es idempotente, trae ROLLBACK y se corre **antes** de desplegar. El código no ejecuta DDL.
+- **Backend:**
+  - `controllers/empleados_controller.py`: `_validar_producto_ids` (lista de enteros > 0, máx. 200, sin duplicados). Lo usan `cntRegistro` (`producto_ids` opcional) y `cntActualizar` (`producto_ids` ausente = no tocar; lista = reemplazar; ahora basta con enviar solo `producto_ids`).
+  - `services/empleados_services.py`:
+    - `_productos_invalidos` y `_reemplazar_productos`: el DELETE solo borra asignaciones de productos activos, luego `executemany` hace el INSERT; misma transacción y mismo commit.
+    - `_productos_por_empleado`: una sola consulta, solo productos activos.
+    - `listado_empleados`, `registro_empleado` y `actualizar_empleado` devuelven `productos: [{id, nombre}]`.
+  - `services/produccion_empleados_services.py` → `listado_productos_activos(empleado_id=None)`: LEFT JOIN a `empleado_productos`, campo `asignado` y `ORDER BY asignado DESC, nombre`; devuelve None si el empleado no existe o está inactivo.
+  - `controllers/produccion_empleados_controller.py` → `cntListadoProductos`: `empleado_id` opcional (400 si es inválido, 404 si no existe o está inactivo).
+  - `swagger.json` actualizado. `POST /produccion-empleados/` no cambia.
+- **Docs:** `ESTRUCTURA_PROYECTO.md` (ahora lista los módulos de empleados y producción-empleados, que faltaban) y `SnackFlow_contexto (1).md` (sección 8 corregida, tablas y sección 16).
+- **Verificación:** `py_compile` y pruebas de services y controllers con un cursor simulado (SQL generado, transacción, validaciones 400/404 y orden de asignados). Falta correr la migración en la BD de prueba y probar contra datos reales.

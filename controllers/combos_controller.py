@@ -20,14 +20,27 @@ def get_combos():
         in: query
         type: integer
         default: 10
+      - name: q
+        in: query
+        type: string
+        description: Busca por nombre del combo (antes de paginar).
     responses:
       200:
         description: Lista de productos disponibles.
     """
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 10, type=int)
+    busqueda = (request.args.get('q', '') or '').strip() or None
+
+    if page is None or per_page is None or page < 1 or per_page < 1:
+        return jsonify({"mensaje": "page y per_page deben ser enteros mayores a 0"}), 400
+    if per_page > 200:
+        return jsonify({"mensaje": "per_page debe ser entre 1 y 200"}), 400
+    if busqueda and len(busqueda) > 100:
+        return jsonify({"mensaje": "q no puede exceder 100 caracteres"}), 400
+
     # Se añade lógica de paginación al servicio
-    w = listado_combos(page, per_page)
+    w = listado_combos(page, per_page, busqueda)
     return jsonify(w)
 
 #@jwt_required()

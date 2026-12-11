@@ -84,9 +84,21 @@ def _body_opcional():
 # ─────────────────────────────────────────────
 
 def cntListadoProductos():
-    """GET /produccion-empleados/productos  (produccion, admin)"""
+    """
+    GET /produccion-empleados/productos?empleado_id=N  (produccion, admin)
+    empleado_id opcional: marca `asignado` y ordena los asignados primero.
+    """
+    empleado_id = None
+    if request.args.get("empleado_id") is not None:
+        empleado_id, error = _parse_entero(request.args.get("empleado_id"))
+        if error or empleado_id <= 0:
+            return jsonify({"mensaje": "empleado_id debe ser un entero mayor a 0"}), 400
+
     try:
-        return jsonify(listado_productos_activos()), 200
+        datos = listado_productos_activos(empleado_id)
+        if datos is None:
+            return jsonify({"mensaje": "Empleado no encontrado o inactivo"}), 404
+        return jsonify(datos), 200
     except Exception as e:
         return jsonify({"mensaje": f"Error al listar productos: {str(e)}"}), 500
 
