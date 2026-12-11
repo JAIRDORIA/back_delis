@@ -873,6 +873,23 @@
                           "updated_at": {
                             "type": "string",
                             "example": "2026-03-24 09:01:45"
+                          },
+                          "productos": {
+                            "type": "array",
+                            "description": "Productos asignados (solo activos), orden por nombre",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "integer",
+                                  "example": 3
+                                },
+                                "nombre": {
+                                  "type": "string",
+                                  "example": "Arepa de Maíz"
+                                }
+                              }
+                            }
                           }
                         }
                       }
@@ -905,7 +922,7 @@
           "Empleados"
         ],
         "summary": "Crear empleado (admin)",
-        "description": "Solo admin. Nombre no vacío (tras strip), máximo 100 caracteres.",
+        "description": "Solo admin. Nombre no vacío (tras strip), máximo 100 caracteres. producto_ids (opcional): ids de productos activos que hace el empleado; se guardan en la misma transacción. Ids inexistentes o inactivos -> 400.",
         "security": [
           {
             "BearerAuth": []
@@ -921,6 +938,18 @@
                   "nombre": {
                     "type": "string",
                     "example": "Luis"
+                  },
+                  "producto_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      3,
+                      5
+                    ],
+                    "maxItems": 200,
+                    "description": "Opcional. Productos que hace el empleado."
                   }
                 },
                 "required": [
@@ -964,6 +993,23 @@
                         "updated_at": {
                           "type": "string",
                           "example": "2026-03-24 09:01:45"
+                        },
+                        "productos": {
+                          "type": "array",
+                          "description": "Productos asignados (solo activos), orden por nombre",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "example": 3
+                              },
+                              "nombre": {
+                                "type": "string",
+                                "example": "Arepa de Maíz"
+                              }
+                            }
+                          }
                         }
                       }
                     }
@@ -996,7 +1042,7 @@
           "Empleados"
         ],
         "summary": "Actualizar empleado (admin)",
-        "description": "Solo admin. Enviar 'nombre' y/o 'activo' (0|1).",
+        "description": "Solo admin. Enviar 'nombre', 'activo' (0|1) y/o 'producto_ids'. producto_ids ausente = no cambia las asignaciones; lista (incluso []) = las reemplaza (las de productos desactivados se conservan ocultas). Ids inexistentes o inactivos -> 400.",
         "security": [
           {
             "BearerAuth": []
@@ -1028,6 +1074,18 @@
                     "type": "integer",
                     "example": 0,
                     "description": "0 o 1"
+                  },
+                  "producto_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      3,
+                      5
+                    ],
+                    "maxItems": 200,
+                    "description": "Reemplaza los productos asignados."
                   }
                 }
               }
@@ -1068,6 +1126,23 @@
                         "updated_at": {
                           "type": "string",
                           "example": "2026-03-24 09:01:45"
+                        },
+                        "productos": {
+                          "type": "array",
+                          "description": "Productos asignados (solo activos), orden por nombre",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer",
+                                "example": 3
+                              },
+                              "nombre": {
+                                "type": "string",
+                                "example": "Arepa de Maíz"
+                              }
+                            }
+                          }
                         }
                       }
                     }
@@ -5365,7 +5440,19 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "example": 10
+              "example": 10,
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Busca por nombre del combo (LIKE) antes de paginar; total cuenta solo los resultados filtrados. Máx. 100 caracteres.",
+            "schema": {
+              "type": "string",
+              "example": "familiar"
             }
           }
         ],
@@ -5440,11 +5527,18 @@
                     "per_page": {
                       "type": "integer",
                       "example": 10
+                    },
+                    "total_paginas": {
+                      "type": "integer",
+                      "example": 1
                     }
                   }
                 }
               }
             }
+          },
+          "400": {
+            "description": "page/per_page fuera de rango (page ≥ 1, per_page 1–200) o q con más de 100 caracteres"
           },
           "401": {
             "description": "Token inválido o no enviado"
@@ -7271,7 +7365,7 @@
           "Produccion Empleados"
         ],
         "summary": "Productos activos para el selector (produccion/admin)",
-        "description": "Devuelve solo productos activos (activo = 1) ordenados por nombre; es lo único de productos que puede leer el rol 'produccion'.",
+        "description": "Devuelve solo productos activos (activo = 1); es lo único de productos que puede leer el rol 'produccion'. Con empleado_id: cada producto trae asignado=true si el admin se lo asignó a ese empleado, y los asignados van primero (luego por nombre). Sin empleado_id, o si el empleado no tiene asignaciones, todos salen con asignado=false ordenados por nombre.",
         "security": [
           {
             "BearerAuth": []
@@ -7300,6 +7394,10 @@
                         "nullable": true,
                         "example": 6,
                         "description": "0 o null = no se convierte"
+                      },
+                      "asignado": {
+                        "type": "boolean",
+                        "example": true
                       }
                     }
                   }
@@ -7307,16 +7405,34 @@
               }
             }
           },
+          "400": {
+            "description": "empleado_id inválido"
+          },
           "401": {
             "description": "Token inválido o no enviado"
           },
           "403": {
             "description": "No tienes permisos para esta acción"
           },
+          "404": {
+            "description": "Empleado no encontrado o inactivo"
+          },
           "500": {
             "description": "Error interno del servidor"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "empleado_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "example": 2
+            },
+            "description": "Opcional. Empleado activo seleccionado en el panel."
+          }
+        ]
       }
     },
     "/produccion-empleados/": {

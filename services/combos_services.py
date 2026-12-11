@@ -33,21 +33,27 @@ def _productos_por_combo(c, combo_ids):
     return por_combo
 
 
-def listado_combos(page, per_page):
+def listado_combos(page, per_page, busqueda=None):
     """
     Lista los productos/combos disponibles con paginación (RF24).
+    `busqueda` filtra por nombre ANTES de paginar; `total` cuenta solo lo filtrado.
     """
     offset = (page - 1) * per_page
+    where = "WHERE activo = 1"
+    params = []
+    if busqueda:
+        where += " AND nombre LIKE %s"
+        params.append(f"%{busqueda}%")
 
     with cursor_ctx() as c:
-        # Obtener el total de combos activos para la metadata de paginación 
-        c.execute("SELECT COUNT(*) FROM combos WHERE activo = 1")
+        # Obtener el total de combos activos (filtrados) para la metadata de paginación
+        c.execute(f"SELECT COUNT(*) FROM combos {where}", tuple(params))
         total = c.fetchone()[0]
 
-        # Consulta paginada filtrando solo los activos 
-        sql = """SELECT id, nombre, descripcion, precio_frito,precio_congelado, activo, created_at, updated_at 
-                 FROM combos WHERE activo = 1 LIMIT %s OFFSET %s"""
-        c.execute(sql, (per_page, offset))
+        # Consulta paginada filtrando solo los activos; ORDER BY estable para LIMIT/OFFSET
+        sql = f"""SELECT id, nombre, descripcion, precio_frito,precio_congelado, activo, created_at, updated_at
+                 FROM combos {where} ORDER BY id ASC LIMIT %s OFFSET %s"""
+        c.execute(sql, tuple(params + [per_page, offset]))
         datos = c.fetchall()
 
         # Detalle de TODA la pagina en UNA sola consulta (antes: 1 SELECT por combo)
@@ -68,7 +74,8 @@ def listado_combos(page, per_page):
         "items": lista,
         "total": total,
         "page": page,
-        "per_page": per_page
+        "per_page": per_page,
+        "total_paginas": (total + per_page - 1) // per_page
     }
 
 def existe_combo(nombre, solo_activos=True, excluir_id=None):

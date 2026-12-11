@@ -93,6 +93,7 @@ Marcar "Entregar" desde el panel de cocina **no** descuenta inventario ni cambia
 - `PUT /pedidos-cocina/<id>/entregar` — marca `entregada_cocina_at`. Protegido contra doble marcado con el propio `WHERE` del `UPDATE` (condición de carrera entre dos tablets).
 - `GET /pedidos-cocina/por-confirmar` — para el admin: ventas que cocina ya entregó y el admin no ha confirmado. Alimenta el aviso "la venta {id} fue entregada en cocina".
 - Acceso: solo `token_requerido_cocina` + `rol_requerido(['cocina','admin'])`; el resto de rutas del sistema rechaza a `cocina` con 403.
+- **Reprogramación (2026-12-11):** si el admin cambia `fecha_entrega` con `PUT /ventas/<id>` y la venta sigue `pendiente`, se limpian `entregada_cocina_at/por`: el pedido vuelve al panel en su nueva hora y sale del aviso "por confirmar". Ver sección 14.
 
 ### Frontend (construido)
 - **Archivos:** `src/pages/pedidos/panelcocina.jsx` (pantalla), `src/store/Usepedidoscocinastore.js` (estado, acción de entregar y polling/auto-refresco), `src/api/pedidoscocinaapi.js` (GET pedidos, PUT entregar).
@@ -121,7 +122,7 @@ Marcar "Entregar" desde el panel de cocina **no** descuenta inventario ni cambia
 Cotización enviada por **$600.000**, 3 semanas, anticipo 30%:
 1. Panel de pedidos (arriba) — $150.000.
 2. **Medios de pago personalizados** — $300.000. Reemplazar el `ENUM` fijo (`efectivo/transferencia/otro`) por una tabla `medios_pago` administrable (ej. "Nequi de Miguel"). Toca `ventas`/`abonos`, `compras`, `prestamos`, `pagos_prestamos`, `movimientos_caja`, y obliga a rediseñar el balance para sumar dinámicamente por cada medio configurado. Es el módulo más grande de los tres. *(Avance 2026-10-15/16: construido el CRUD backend de la tabla `medios_pago` — `routes/medios_pago.py`, `controllers/medios_pago_controller.py`, `services/medios_pago_services.py`, `models/medios_pago_model.py` — con auditoría, y `GET /medios-pago/saldos` sobre `v_saldos_cuenta`. POST /abonos, POST /ventas, PUT /abonos/<id>, POST/PUT /compras, POST /prestamos y POST /prestamos/<id>/abonos ya validan con `resolver_medio_pago` y guardan/actualizan `medio_pago_id`; `otro` dejó de ser válido en esos flujos. Agregado `GET /medios-pago/<id>/movimientos` (paginado, filtros `desde`/`hasta`, lee `v_movimientos_cuenta`). `GET /cortes/balance` ahora incluye `transferencia_cuentas`, `transferencia_adelantada`, `efectivo_caja` y `dinero_caja_total` (calculados con `medios_pago`/`v_saldos_cuenta`). Agregado `POST /medios-pago/<id>/retiros`: retiro de una cuenta de transferencia a ahorros (monto > 0 con máx. 2 decimales, descripción opcional de 255, usuario del token); valida cuenta existente/no de sistema, corte abierto y saldo en `v_saldos_cuenta` con `SELECT ... FOR UPDATE` sobre `medios_pago`, inserta en `retiros_cuentas` y audita en la misma transacción. Agregado `POST /medios-pago/retiros/vaciar`: retira el saldo completo de todas las cuentas de transferencia no de sistema con saldo > 0 en una sola transacción (FOR UPDATE, corte abierto, auditoría por cuenta); responde `{mensaje, cantidad, total, retiros}` y con cantidad 0 devuelve "No hay saldo para retirar". Pendiente migrar balance.)*
-3. **Producción con selección de empleado** — $150.000. Pantalla tipo kiosco (sin contraseña) donde un empleado (entidad nueva, separada de `usuarios`) elige su nombre y registra lo producido. Reutiliza la lógica de bandejas/sueltas que ya existe (`_sumar_inventario`). Falta: tabla `empleados`, CRUD desde admin, la pantalla kiosco, y conectar con `auditoria` (hoy pensada para `usuarios`, no para `empleados`).
+3. **Producción con selección de empleado** — $150.000. Pantalla tipo kiosco (sin contraseña) donde un empleado (entidad nueva, separada de `usuarios`) elige su nombre y registra lo producido. Reutiliza la lógica de bandejas/sueltas que ya existe (`_sumar_inventario`). Falta: tabla `empleados`, CRUD desde admin, la pantalla kiosco, y conectar con `auditoria` (hoy pensada para `usuarios`, no para `empleados`). *(Avance, verificado en código el 2026-12-11: ya existen la tabla `empleados` con CRUD de admin (`/empleados`) y el panel (`/produccion-empleados`): usuario de rol `produccion`, registro `pendiente` en `producciones_empleado` y aceptar/rechazar del admin, que es cuando se suma al inventario. Productos asignados por empleado: ver sección 16.)*
 
 ## 9. Bugs y patrones a vigilar (aprendizajes de esta conversación)
 
@@ -136,7 +137,7 @@ Cotización enviada por **$600.000**, 3 semanas, anticipo 30%:
 
 ## 10. Estructura de tablas relevantes (nombres exactos usados en el código)
 
-`cortes(id, numero, fecha_inicio, saldo_inicial, estado)` · `retiros_cuentas(id, medio_pago_id, corte_id, usuario_id, monto, descripcion, fecha)` · `ventas(id, cliente_id, corte_id, usuario_id, fecha_venta, fecha_entrega, direccion_entrega, total, valor_domicilio, total_abonado, saldo_pendiente, estado, observacion, nombre_cliente, entregada_cocina_at, entregada_cocina_por)` · `venta_detalle(id, venta_id, producto_id, combo_id, nombre_producto, cantidad, precio_unitario, subtotal, es_combo, combo_productos)` · `abonos(id, venta_id, corte_id, usuario_id, monto, fecha, medio_pago, medio_pago_id, es_domicilio, observacion)` · `inventario(id, producto_id, stock_actual, unidades_sueltas, stock_minimo, updated_at)` · `productos(id, nombre, unidades_por_bandeja, ...)` · `combo_detalle(combo_id, producto_id, cantidad_unidades)` · `compras(id, proveedor_id, corte_id, usuario_id, fecha, medio_pago, total, descripcion, eliminada, categoria, venta_id)` · `movimientos_caja(id, corte_id, usuario_id, tipo, concepto, referencia_id, monto, descripcion, medio_pago)` · `prestamos(id, cliente_id, corte_id, usuario_id, monto, total_abonado, saldo_pendiente, medio_pago, medio_pago_pago, estado, observacion, fecha, fecha_pago, usuario_pago_id)` · `pagos_prestamos(id, prestamo_id, corte_id, usuario_id, monto, medio_pago, observacion, fecha)` · `usuarios(id, nombre, username, password_hash, rol, activo, created_at, updated_at)` · `auditoria(id, usuario_id, accion, tabla_afectada, registro_id, descripcion, datos_anteriores, datos_nuevos, fecha)` · `producciones(id, producto_id, cantidad, unidades_sueltas, usuario_id, fecha, observacion)`.
+`cortes(id, numero, fecha_inicio, saldo_inicial, estado)` · `retiros_cuentas(id, medio_pago_id, corte_id, usuario_id, monto, descripcion, fecha)` · `ventas(id, cliente_id, corte_id, usuario_id, fecha_venta, fecha_entrega, direccion_entrega, total, valor_domicilio, total_abonado, saldo_pendiente, estado, observacion, nombre_cliente, entregada_cocina_at, entregada_cocina_por)` · `venta_detalle(id, venta_id, producto_id, combo_id, nombre_producto, cantidad, precio_unitario, subtotal, es_combo, combo_productos)` · `abonos(id, venta_id, corte_id, usuario_id, monto, fecha, medio_pago, medio_pago_id, es_domicilio, observacion)` · `inventario(id, producto_id, stock_actual, unidades_sueltas, stock_minimo, updated_at)` · `productos(id, nombre, unidades_por_bandeja, ...)` · `combo_detalle(combo_id, producto_id, cantidad_unidades)` · `compras(id, proveedor_id, corte_id, usuario_id, fecha, medio_pago, total, descripcion, eliminada, categoria, venta_id)` · `movimientos_caja(id, corte_id, usuario_id, tipo, concepto, referencia_id, monto, descripcion, medio_pago)` · `prestamos(id, cliente_id, corte_id, usuario_id, monto, total_abonado, saldo_pendiente, medio_pago, medio_pago_pago, estado, observacion, fecha, fecha_pago, usuario_pago_id)` · `pagos_prestamos(id, prestamo_id, corte_id, usuario_id, monto, medio_pago, observacion, fecha)` · `usuarios(id, nombre, username, password_hash, rol, activo, created_at, updated_at)` · `auditoria(id, usuario_id, accion, tabla_afectada, registro_id, descripcion, datos_anteriores, datos_nuevos, fecha)` · `producciones(id, producto_id, cantidad, unidades_sueltas, usuario_id, fecha, observacion)` · `empleados(id, nombre, activo, created_at, updated_at)` · `empleado_productos(empleado_id, producto_id, created_at)`.
 
 *Actualización 2026-10-23 (valor de domicilio):* `ventas.valor_domicilio DECIMAL(12,2) NOT NULL DEFAULT 0` y `abonos.es_domicilio TINYINT(1) NOT NULL DEFAULT 0`. En `POST /ventas`, `valor_domicilio` es opcional (>= 0, máx. 2 decimales, tope 1.000.000; ausente = 0); `abonos_iniciales[].es_domicilio` es booleano opcional (default false). Se valida `total = detalle + valor_domicilio`, que los abonos de productos no superen `total - valor_domicilio`, que los abonos de domicilio no superen `valor_domicilio` y que no haya abonos de domicilio si `valor_domicilio = 0`. El `INSERT` de ventas guarda `valor_domicilio` y el de abonos guarda `es_domicilio`; `saldo_pendiente` sigue siendo columna generada (`total - total_abonado`). `PUT /ventas/<id>/detalle` acepta `valor_domicilio` opcional (ausente = conserva el actual de la BD), valida contra lo ya pagado (`es_domicilio` 0/1) y guarda `total = detalle + valor_domicilio` en el mismo UPDATE con `SELECT ... FOR UPDATE`. `PUT /ventas/<id>` ya no escribe `ventas.total` (ignora el `total` del payload). `POST /abonos` acepta `es_domicilio` booleano opcional (default false) y valida el tope por tipo (productos vs domicilio, con mensaje del pendiente de ese tipo); `PUT /abonos/<id>` no permite cambiar `es_domicilio` y valida el monto contra el tope de su tipo excluyendo el monto anterior. Lecturas: `GET /ventas/<id>/detalle` y comprobante devuelven `valor_domicilio`, `domicilio_pagado`, `domicilio_pendiente`, `subtotal_productos`, `productos_pagado`, `productos_pendiente` (anulada = todo 0); `GET /ventas` devuelve `valor_domicilio` y `domicilio_pendiente` con un LEFT JOIN agregado (sin N+1); abonos devuelven `es_domicilio` bool; recibo devuelve `es_domicilio`, `valor_domicilio`, `domicilio_pendiente` y `productos_pendiente`. Pendiente: reportes.
 
@@ -236,3 +237,44 @@ Contexto: la dirección del pedido (`ventas.direccion_entrega`) ya se capturaba 
 - `services/ventas_services.py` → `actualizar_detalle_venta(id, nuevo_detalle, valor_domicilio=None, direccion_entrega=None, actualizar_direccion=False)`.
 - `swagger.json` → campo documentado en el body del `PUT`.
 - **Sin cambios de esquema ni migración SQL** (la columna ya existe en producción y en la BD de prueba).
+
+---
+
+## 14. Reprogramar un pedido ya marcado "Entregado" en cocina (2026-12-11)
+
+Caso real: cocina marcó "Entregar" un pedido de las 8 a.m.; el domiciliario lo llevó y el cliente dijo que era para las 2 p.m. El admin editó la hora de la venta (sin confirmar la entrega), pero el pedido **no volvió a aparecer** en el panel: el panel solo lista `estado='pendiente' AND entregada_cocina_at IS NULL`, y nada limpiaba esa marca. Se "resolvió" anulando la venta, lo que pierde la venta original y obliga a re-registrar abonos (riesgo de descuadre en el corte).
+
+### Regla
+- En `actualizar_venta` (`PUT /ventas/<id>`), si el estado final es `pendiente` y la `fecha_entrega` **cambia**, se ponen `entregada_cocina_at = NULL` y `entregada_cocina_por = NULL` (UPDATE condicional antes del UPDATE principal, comparando con `<=>` contra la fecha vieja).
+- Si la fecha no cambia, o el admin confirma `entregada`, la marca se conserva.
+- Sin cambios de esquema ni de contrato del endpoint.
+
+---
+
+## 15. Búsqueda en el listado de combos (2026-12-11)
+
+`GET /combos/` estaba paginado (`page`, `per_page`), pero no tenía búsqueda ni `ORDER BY`. El frontend pedía solo la página 1 (`per_page` 15 en gestión de combos y 50 en los modales de venta) y filtraba por nombre en el navegador, así que un combo fuera de esa primera página nunca aparecía, ni siquiera buscándolo.
+
+### Contrato actual
+- Params: `page` (≥ 1, def. 1), `per_page` (1–200, def. 10) y `q` (opcional, máx. 100 caracteres). `q` filtra por `nombre LIKE %q%` **antes** de paginar.
+- Respuesta: `{items, total, page, per_page, total_paginas}`. `total` cuenta solo los combos activos que coinciden con `q`. Los `items` no cambian de forma.
+- `ORDER BY id ASC`, que hace estable la paginación.
+- Los valores fuera de rango responden 400 con `mensaje`. Antes, `page=0` provocaba un 500 por OFFSET negativo.
+- Sin cambios de esquema. Falta adaptar el frontend: búsqueda contra el servidor y paginación real en `combosmanager.jsx` y en `cargarCombos` de `useNuevaVentaStore.js`.
+
+---
+
+## 16. Productos asignados a cada empleado de producción (2026-12-11)
+
+Pedido del cliente: cada empleado hace productos distintos. En el panel de producción no debería tener que buscar entre todos los productos, pero sí debe poder elegir otros si ese día hace algo diferente.
+
+### Regla
+- El admin asigna los productos al crear o editar el empleado (`producto_ids` en `POST /empleados/` y `PUT /empleados/<id>`). En el PUT, si no viene `producto_ids` no se toca nada; si viene una lista (incluso vacía), reemplaza las asignaciones.
+- `GET /produccion-empleados/productos?empleado_id=N` devuelve **todos** los productos activos con `asignado: true/false`, con los asignados primero. El panel muestra los asignados y deja "ver otros productos". Si el empleado no tiene asignaciones, todos salen `asignado: false` y el panel muestra todos.
+- La asignación **no restringe** el registro: `POST /produccion-empleados/` sigue aceptando cualquier producto activo.
+- Un producto desactivado no se muestra (ni en el panel ni en `GET /empleados/`) y no se puede asignar (400). Su asignación se conserva oculta: al reemplazar solo se borran las de productos activos, así que reaparece si el producto se reactiva.
+- Empleado inexistente o inactivo en `empleado_id` → 404. Sin `empleado_id`, el endpoint responde igual que antes (más el campo `asignado: false`).
+
+### Esquema
+- Tabla nueva `empleado_productos (empleado_id, producto_id, created_at)`, con PK compuesta y FKs a `empleados`/`productos`. Script: `migracion_empleado_productos.sql`; se corre a mano en prueba y luego en producción, **antes** de desplegar el backend.
+- Las asignaciones de empleados no se registran en `auditoria` (el CRUD de empleados nunca lo hizo).
