@@ -31,6 +31,25 @@ _TABLAS_REFERENCIA = (
 
 _NO_ENVIADO = object()
 
+# Dinero del PROXIMO corte por medio de pago: abonos de ventas (no anuladas)
+# cuyo corte esta en estado 'futuro'. Mismo mapeo de medio y misma exclusion
+# de anuladas que v_movimientos_cuenta, para poder restarlo de su saldo.
+_SQL_FUTURO_POR_MEDIO = """
+    SELECT COALESCE(a.medio_pago_id, IF(a.medio_pago = 'transferencia', 2, 1)) AS mid,
+           COALESCE(SUM(a.monto), 0)
+    FROM abonos a
+    JOIN ventas v ON v.id = a.venta_id AND v.estado <> 'anulada'
+    JOIN cortes c ON c.id = v.corte_id AND c.estado = 'futuro'
+    GROUP BY mid
+"""
+
+
+def dinero_futuro_por_medio(cursor):
+    """{medio_pago_id: Decimal} con el dinero del proximo corte por medio.
+    Usa el cursor del llamador (no abre ni cierra conexiones)."""
+    cursor.execute(_SQL_FUTURO_POR_MEDIO)
+    return {f[0]: Decimal(str(f[1])) for f in cursor.fetchall()}
+
 
 class MedioPagoInvalido(Exception):
     """Excepción de validación de medio de pago.
@@ -220,6 +239,15 @@ def saldos_transferencias(buscar=None):
             )
             total_transferencia = float(cursor.fetchone()[0])
 
+            # Parte del saldo que es del proximo corte (por cuenta y total,
+            # el total sobre las mismas cuentas que total_transferencia).
+            futuro = dinero_futuro_por_medio(cursor)
+            cursor.execute(
+                f"SELECT medio_pago_id FROM v_saldos_cuenta WHERE {where}",
+                tuple(params),
+            )
+            total_futuro = float(sum(futuro.get(f[0], Decimal("0")) for f in cursor.fetchall()))
+
             sql = f"""
                 SELECT medio_pago_id, nombre, titular, activo,
                        saldo_inicial, ingresos, egresos, saldo
@@ -244,12 +272,18 @@ def saldos_transferencias(buscar=None):
                 "ingresos"     : float(f[5]) if f[5] is not None else 0.0,
                 "egresos"      : float(f[6]) if f[6] is not None else 0.0,
                 "saldo"        : float(f[7]) if f[7] is not None else 0.0,
+                # saldo = saldo_corte + saldo_futuro
+                "saldo_futuro" : float(futuro.get(f[0], Decimal("0"))),
+                "saldo_corte"  : (float(f[7]) if f[7] is not None else 0.0)
+                                 - float(futuro.get(f[0], Decimal("0"))),
             }
             for f in filas
         ]
 
         return {
             "total_transferencia": total_transferencia,
+            "total_futuro"       : total_futuro,
+            "total_corte"        : total_transferencia - total_futuro,
             "cantidad"           : len(cuentas),
             "cuentas"            : cuentas,
         }
@@ -601,11 +635,17 @@ def retirar_cuenta(medio_pago_id, monto, descripcion, usuario_id):
                 else Decimal("0.00")
             )
 
-            if monto > saldo_anterior:
+            # Solo se puede retirar la parte del corte actual: el dinero del
+            # proximo corte se queda en la cuenta.
+            saldo_futuro = dinero_futuro_por_medio(cursor).get(medio_pago_id, Decimal("0.00"))
+            disponible = saldo_anterior - saldo_futuro
+
+            if monto > disponible:
                 current_app.mysql.connection.rollback()
                 return None, (
                     f"Saldo insuficiente en la cuenta '{nombre}': "
-                    f"disponible {saldo_anterior:.2f}"
+                    f"disponible {max(disponible, Decimal('0.00')):.2f}"
+                    + (f" ({saldo_futuro:.2f} son del próximo corte)" if saldo_futuro > 0 else "")
                 )
 
             cursor.execute(
@@ -631,7 +671,8 @@ def retirar_cuenta(medio_pago_id, monto, descripcion, usuario_id):
                 "crear",
                 retiro_id,
                 f"Retiro a ahorros de la cuenta '{nombre}'",
-                datos_anteriores={"saldo_disponible": float(saldo_anterior)},
+                datos_anteriores={"saldo_disponible": float(saldo_anterior),
+                                  "saldo_futuro": float(saldo_futuro)},
                 datos_nuevos={
                     "medio_pago_id": medio_pago_id,
                     "corte_id": corte_id,
@@ -654,14 +695,16 @@ def retirar_cuenta(medio_pago_id, monto, descripcion, usuario_id):
         "monto": float(monto),
         "saldo_anterior": float(saldo_anterior),
         "saldo_nuevo": float(saldo_nuevo),
+        "saldo_futuro": float(saldo_futuro),
         "corte_id": corte_id,
         "fecha": str(fecha) if fecha is not None else None,
     }, None
 
 
 def vaciar_cuentas_transferencia(descripcion, usuario_id):
-    """Retira a ahorros el saldo completo de todas las cuentas de
-    transferencia no de sistema con saldo > 0.
+    """Retira a ahorros la parte del CORTE ACTUAL de todas las cuentas de
+    transferencia no de sistema (saldo menos el dinero del proximo corte,
+    que se queda en la cuenta). Solo cuentas con esa parte > 0.
 
     Todo ocurre en una sola transacción: se bloquean las cuentas con
     FOR UPDATE, se lee el saldo de cada una en v_saldos_cuenta y se inserta
@@ -690,6 +733,8 @@ def vaciar_cuentas_transferencia(descripcion, usuario_id):
             )
             cuentas = cursor.fetchall()
 
+            futuro = dinero_futuro_por_medio(cursor)
+
             retiros = []
             total = Decimal("0.00")
 
@@ -705,7 +750,9 @@ def vaciar_cuentas_transferencia(descripcion, usuario_id):
                     else Decimal("0.00")
                 )
 
-                if saldo_anterior <= 0:
+                saldo_futuro = futuro.get(medio_pago_id, Decimal("0.00"))
+                monto = saldo_anterior - saldo_futuro
+                if monto <= 0:
                     continue
 
                 cursor.execute(
@@ -714,7 +761,7 @@ def vaciar_cuentas_transferencia(descripcion, usuario_id):
                         (medio_pago_id, corte_id, usuario_id, monto, descripcion)
                     VALUES (%s, %s, %s, %s, %s)
                     """,
-                    (medio_pago_id, corte_id, usuario_id, saldo_anterior, descripcion),
+                    (medio_pago_id, corte_id, usuario_id, monto, descripcion),
                 )
                 retiro_id = cursor.lastrowid
 
@@ -724,22 +771,24 @@ def vaciar_cuentas_transferencia(descripcion, usuario_id):
                     "crear",
                     retiro_id,
                     f"Retiro a ahorros de la cuenta '{nombre}' (vaciado)",
-                    datos_anteriores={"saldo_disponible": float(saldo_anterior)},
+                    datos_anteriores={"saldo_disponible": float(saldo_anterior),
+                                      "saldo_futuro": float(saldo_futuro)},
                     datos_nuevos={
                         "medio_pago_id": medio_pago_id,
                         "corte_id": corte_id,
-                        "monto": float(saldo_anterior),
+                        "monto": float(monto),
                         "descripcion": descripcion,
-                        "saldo_nuevo": 0.0,
+                        "saldo_nuevo": float(saldo_futuro),
                     },
                     tabla_afectada="retiros_cuentas",
                 )
 
-                total += saldo_anterior
+                total += monto
                 retiros.append({
                     "medio_pago_id": medio_pago_id,
                     "nombre": nombre,
-                    "monto": float(saldo_anterior),
+                    "monto": float(monto),
+                    "saldo_futuro": float(saldo_futuro),
                 })
 
             if not retiros:

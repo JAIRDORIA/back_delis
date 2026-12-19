@@ -98,12 +98,14 @@ def cntRegistrarPrestamo():
                     )
                 }), 400
         else:
-            nombre_cuenta, saldo_cuenta = obtener_saldo_cuenta(medio_pago_id)
+            # disponible = saldo de la cuenta sin el dinero del proximo corte
+            nombre_cuenta, saldo_cuenta, saldo_futuro = obtener_saldo_cuenta(medio_pago_id)
             if monto > saldo_cuenta:
                 return jsonify({
                     "mensaje": (
                         f"saldo insuficiente en caja ({medio_pago} - {nombre_cuenta}): "
-                        f"disponible ${saldo_cuenta:,.2f}, solicitado ${monto:,.2f}"
+                        f"disponible ${max(saldo_cuenta, 0):,.2f}, solicitado ${monto:,.2f}"
+                        + (f" (${saldo_futuro:,.2f} son del próximo corte)" if saldo_futuro > 0 else "")
                     )
                 }), 400
 

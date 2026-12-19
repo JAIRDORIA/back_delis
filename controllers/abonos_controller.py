@@ -68,7 +68,11 @@ def cntregistrar():
         corte_db = obtener_corte(corte)
         if not corte_db:
             return jsonify({"mensaje": f"el corte con id {corte} no existe"}), 404
-        
+        # El abono va al corte en que entra el dinero: siempre el abierto
+        # (balance_corte_actual depende de esto para transferencia_adelantada).
+        if corte_db["estado"] != "abierto":
+            return jsonify({"mensaje": "solo puedes registrar abonos en el corte abierto"}), 400
+
 
         usuario_db = obtener_usuario(usuario)
         if not usuario_db:

@@ -3614,7 +3614,7 @@
             }
           },
           "400": {
-            "description": "Datos inválidos. Incluye 'transferencia' sin medio_pago_id (mensaje: 'Selecciona la cuenta de transferencia'), cuenta inexistente/inactiva/de sistema, 'efectivo' con medio_pago_id distinto de 1, medio_pago distinto de efectivo|transferencia, monto <= 0 o que supera el saldo pendiente."
+            "description": "Datos inválidos. Incluye corte_id que no es el corte abierto (mensaje: 'solo puedes registrar abonos en el corte abierto'), 'transferencia' sin medio_pago_id (mensaje: 'Selecciona la cuenta de transferencia'), cuenta inexistente/inactiva/de sistema, 'efectivo' con medio_pago_id distinto de 1, medio_pago distinto de efectivo|transferencia, monto <= 0 o que supera el saldo pendiente."
           },
           "401": {
             "description": "Token inválido o no enviado"
@@ -4291,7 +4291,7 @@
             }
           },
           "400": {
-            "description": "Datos inválidos. Incluye 'transferencia' sin medio_pago_id (mensaje: 'Selecciona la cuenta de transferencia'), cuenta inexistente/inactiva/de sistema, 'efectivo' con medio_pago_id distinto de 1, medio_pago fuera de efectivo|transferencia, monto <= 0 o saldo insuficiente en la cuenta/caja."
+            "description": "Datos inválidos. Incluye 'transferencia' sin medio_pago_id (mensaje: 'Selecciona la cuenta de transferencia'), cuenta inexistente/inactiva/de sistema, 'efectivo' con medio_pago_id distinto de 1, medio_pago fuera de efectivo|transferencia, monto <= 0 o saldo insuficiente en la cuenta/caja. En transferencia el disponible es el saldo de la cuenta menos el dinero del próximo corte (abonos de ventas del corte futuro), igual que los retiros."
           },
           "401": {
             "description": "Token inválido o no enviado"
@@ -4850,7 +4850,77 @@
                     "dinero_caja_total": {
                       "type": "number",
                       "example": 385000,
-                      "description": "efectivo_caja + transferencia_cuentas."
+                      "description": "efectivo_caja + transferencia_cuentas. Incluye el dinero del próximo corte que está en cuentas; para solo el corte actual usar dinero_caja_corte."
+                    },
+                    "efectivo_futuro": {
+                      "type": "number",
+                      "example": 100000,
+                      "description": "Abonos en efectivo de ventas del corte futuro (ya están en el cajón, pero no son del corte actual; efectivo_caja no los incluye)."
+                    },
+                    "efectivo_cajon_total": {
+                      "type": "number",
+                      "example": 600000,
+                      "description": "efectivo_caja + efectivo_futuro: todo el efectivo que debería haber en el cajón."
+                    },
+                    "transferencia_futuro": {
+                      "type": "number",
+                      "example": 1306000,
+                      "description": "Abonos por transferencia de ventas del corte futuro en cuentas no de sistema (están incluidos en transferencia_cuentas)."
+                    },
+                    "transferencia_corte": {
+                      "type": "number",
+                      "example": 994000,
+                      "description": "transferencia_cuentas - transferencia_futuro: dinero en cuentas del corte actual."
+                    },
+                    "dinero_caja_corte": {
+                      "type": "number",
+                      "example": 1494000,
+                      "description": "efectivo_caja + transferencia_corte: total en caja SOLO del corte actual (card 'Total en caja')."
+                    },
+                    "dinero_futuro": {
+                      "type": "number",
+                      "example": 1406000,
+                      "description": "efectivo_futuro + transferencia_futuro: dinero del próximo corte que hay en cajón y cuentas."
+                    },
+                    "corte_futuro": {
+                      "type": "object",
+                      "nullable": true,
+                      "description": "Resumen del corte futuro (todas sus ventas no anuladas, sin paginar). null si no existe.",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "example": 13
+                        },
+                        "numero": {
+                          "type": "integer",
+                          "example": 13
+                        },
+                        "cantidad_ventas": {
+                          "type": "integer",
+                          "example": 12
+                        },
+                        "total_ventas": {
+                          "type": "number",
+                          "example": 2500000
+                        },
+                        "total_pagado": {
+                          "type": "number",
+                          "example": 1406000,
+                          "description": "cortes.saldo_inicial del corte futuro"
+                        },
+                        "pagado_efectivo": {
+                          "type": "number",
+                          "example": 100000
+                        },
+                        "pagado_transferencia": {
+                          "type": "number",
+                          "example": 1306000
+                        },
+                        "saldo_pendiente": {
+                          "type": "number",
+                          "example": 1094000
+                        }
+                      }
                     },
                     "resultado": {
                       "type": "number",
@@ -8155,7 +8225,7 @@
           "Medios de Pago"
         ],
         "summary": "Saldos de las cuentas de transferencia",
-        "description": "Lee la vista `v_saldos_cuenta` para las cuentas tipo 'transferencia' no de sistema. Incluye las activas y las inactivas que aún tengan saldo distinto de 0. `buscar` filtra el detalle por nombre o titular (LIKE) y NO altera `total_transferencia`.",
+        "description": "Lee la vista `v_saldos_cuenta` para las cuentas tipo 'transferencia' no de sistema. Incluye las activas y las inactivas que aún tengan saldo distinto de 0. Cada cuenta separa `saldo_corte` (corte actual) y `saldo_futuro` (abonos de ventas del corte futuro); `saldo = saldo_corte + saldo_futuro`. `buscar` filtra el detalle por nombre o titular (LIKE) y NO altera `total_transferencia`.",
         "security": [
           {
             "BearerAuth": []
@@ -8186,6 +8256,16 @@
                       "format": "float",
                       "example": 64000,
                       "description": "Suma de los saldos de las cuentas listadas"
+                    },
+                    "total_futuro": {
+                      "type": "number",
+                      "example": 1306000,
+                      "description": "Parte de total_transferencia que es del próximo corte (mismas cuentas, sin aplicar buscar)."
+                    },
+                    "total_corte": {
+                      "type": "number",
+                      "example": 994000,
+                      "description": "total_transferencia - total_futuro."
                     },
                     "cantidad": {
                       "type": "integer",
@@ -8237,6 +8317,16 @@
                             "format": "float",
                             "example": 64000,
                             "description": "saldo_inicial + ingresos - egresos"
+                          },
+                          "saldo_futuro": {
+                            "type": "number",
+                            "example": 0,
+                            "description": "Abonos de ventas del corte futuro recibidos en esta cuenta."
+                          },
+                          "saldo_corte": {
+                            "type": "number",
+                            "example": 64000,
+                            "description": "saldo - saldo_futuro: parte del corte actual (puede ser negativa si se retiró dinero del próximo corte antes de este cambio)."
                           }
                         }
                       }
@@ -9283,7 +9373,7 @@
           "Medios de Pago"
         ],
         "summary": "Retirar de una cuenta a ahorros",
-        "description": "Retira dinero de una cuenta de transferencia (no de sistema) a ahorros. El usuario sale del token y el corte es el abierto. Valida saldo en `v_saldos_cuenta` con bloqueo de fila y audita en la misma transacción.",
+        "description": "Retira dinero de una cuenta de transferencia (no de sistema) a ahorros. El usuario sale del token y el corte es el abierto. Solo se puede retirar la parte del corte actual: el disponible es el saldo de `v_saldos_cuenta` menos los abonos de ventas del corte futuro en esa cuenta (400 'Saldo insuficiente ... (X son del próximo corte)'). Valida con bloqueo de fila y audita en la misma transacción.",
         "security": [
           {
             "BearerAuth": []
@@ -9402,7 +9492,7 @@
           "Medios de Pago"
         ],
         "summary": "Vaciar todas las cuentas de transferencia a ahorros",
-        "description": "Retira el saldo completo de todas las cuentas de transferencia no de sistema con saldo > 0, en una sola transacción. Si no hay saldo responde 200 con `cantidad` 0.",
+        "description": "Retira la parte del corte actual (saldo menos abonos de ventas del corte futuro, que se quedan en la cuenta) de todas las cuentas de transferencia no de sistema donde esa parte sea > 0, en una sola transacción. Cada retiro incluye `saldo_futuro` (lo que quedó en la cuenta). Si no hay saldo responde 200 con `cantidad` 0.",
         "security": [
           {
             "BearerAuth": []
