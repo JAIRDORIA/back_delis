@@ -462,8 +462,9 @@ def cntRetiro(id):
 
 def cntVaciar():
     """POST /medios-pago/retiros/vaciar  (admin y cajero, igual que /cortes/cerrar)
-    Retira a ahorros el saldo completo de todas las cuentas de transferencia
-    no de sistema con saldo > 0. Body opcional: {descripcion?}."""
+    Retira a ahorros la parte del corte actual (saldo menos lo del proximo
+    corte) de todas las cuentas de transferencia no de sistema. Body
+    opcional: {descripcion?}."""
     data, error = _body_json_opcional()
     if error:
         return jsonify({"mensaje": error}), 400

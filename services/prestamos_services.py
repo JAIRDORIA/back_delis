@@ -8,6 +8,7 @@ reflejarse en `movimientos_caja`.
 """
 from flask import current_app
 from utils.db import cursor_ctx
+from services.medios_pago_services import dinero_futuro_por_medio
 
 
 def obtener_disponible_caja(corte_id, medio_pago):
@@ -24,7 +25,11 @@ def obtener_disponible_caja(corte_id, medio_pago):
 
 
 def obtener_saldo_cuenta(medio_pago_id):
-    """Saldo disponible de una cuenta de transferencia según v_saldos_cuenta."""
+    """(nombre, disponible, saldo_futuro) de una cuenta de transferencia.
+
+    disponible = saldo de v_saldos_cuenta menos el dinero del proximo corte
+    en esa cuenta (abonos de ventas de corte 'futuro'), igual que los
+    retiros: un prestamo no puede usar dinero del proximo corte."""
     with cursor_ctx() as c:
         c.execute("""
             SELECT nombre, saldo
@@ -32,9 +37,10 @@ def obtener_saldo_cuenta(medio_pago_id):
             WHERE medio_pago_id = %s
         """, (medio_pago_id,))
         row = c.fetchone()
+        saldo_futuro = float(dinero_futuro_por_medio(c).get(medio_pago_id, 0))
     if not row:
-        return None, 0.0
-    return row[0], float(row[1])
+        return None, 0.0, 0.0
+    return row[0], float(row[1]) - saldo_futuro, saldo_futuro
 
 
 def obtener_corte_abierto():

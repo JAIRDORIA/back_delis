@@ -440,6 +440,58 @@ def balance_corte_actual():
         efectivo_caja = float(corte[3]) - transferencia_adelantada + neto_efectivo
         dinero_caja_total = efectivo_caja + transferencia_cuentas
 
+        # Dinero del PROXIMO corte: abonos de ventas (no anuladas) de un corte
+        # 'futuro', por tipo de medio. efectivo_caja ya lo excluye (va a
+        # saldo_inicial del futuro, no a movimientos_caja), pero
+        # transferencia_cuentas lo incluye porque es saldo real de la cuenta.
+        # transferencia_futuro usa las mismas cuentas que transferencia_cuentas
+        # (no de sistema); pagado_transferencia incluye todas.
+        c.execute("""
+            SELECT
+                COALESCE(SUM(CASE WHEN mp.tipo = 'efectivo' THEN a.monto ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN mp.tipo = 'transferencia' AND mp.es_sistema = 0
+                                  THEN a.monto ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN mp.tipo = 'transferencia' THEN a.monto ELSE 0 END), 0)
+            FROM abonos a
+            JOIN ventas v ON v.id = a.venta_id AND v.estado <> 'anulada'
+            JOIN cortes cf ON cf.id = v.corte_id AND cf.estado = 'futuro'
+            JOIN medios_pago mp
+              ON mp.id = COALESCE(a.medio_pago_id, IF(a.medio_pago = 'transferencia', 2, 1))
+        """)
+        fila_futuro = c.fetchone()
+        efectivo_futuro = float(fila_futuro[0])
+        transferencia_futuro = float(fila_futuro[1])
+        pagado_transferencia_futuro = float(fila_futuro[2])
+
+        # Resumen del corte futuro (todas sus ventas, sin paginar).
+        c.execute("""
+            SELECT cf.id, cf.numero, cf.saldo_inicial,
+                   COUNT(v.id), COALESCE(SUM(v.total), 0),
+                   COALESCE(SUM(v.saldo_pendiente), 0)
+            FROM cortes cf
+            LEFT JOIN ventas v ON v.corte_id = cf.id AND v.estado <> 'anulada'
+            WHERE cf.estado = 'futuro'
+            GROUP BY cf.id, cf.numero, cf.saldo_inicial
+            ORDER BY cf.numero ASC
+            LIMIT 1
+        """)
+        fila_corte_futuro = c.fetchone()
+        corte_futuro = None
+        if fila_corte_futuro:
+            corte_futuro = {
+                "id"                  : fila_corte_futuro[0],
+                "numero"              : fila_corte_futuro[1],
+                "cantidad_ventas"     : int(fila_corte_futuro[3]),
+                "total_ventas"        : float(fila_corte_futuro[4]),
+                "total_pagado"        : float(fila_corte_futuro[2]),
+                "pagado_efectivo"     : efectivo_futuro,
+                "pagado_transferencia": pagado_transferencia_futuro,
+                "saldo_pendiente"     : float(fila_corte_futuro[5]),
+            }
+
+        transferencia_corte = transferencia_cuentas - transferencia_futuro
+        dinero_caja_corte = efectivo_caja + transferencia_corte
+
 
         return {
             "corte_id"          : corte[0], 
@@ -467,7 +519,16 @@ def balance_corte_actual():
             "transferencia_cuentas"    : transferencia_cuentas,
             "transferencia_adelantada" : transferencia_adelantada,
             "efectivo_caja"            : efectivo_caja,
-            "dinero_caja_total"        : dinero_caja_total
+            "dinero_caja_total"        : dinero_caja_total,
+            # Separacion corte actual / proximo corte (aditivo).
+            # efectivo_caja ya es solo del corte actual.
+            "efectivo_futuro"          : efectivo_futuro,
+            "efectivo_cajon_total"     : efectivo_caja + efectivo_futuro,
+            "transferencia_futuro"     : transferencia_futuro,
+            "transferencia_corte"      : transferencia_corte,
+            "dinero_caja_corte"        : dinero_caja_corte,
+            "dinero_futuro"            : efectivo_futuro + transferencia_futuro,
+            "corte_futuro"             : corte_futuro
         }
 
 def ingresos_ventas_corte_abierto():

@@ -818,7 +818,15 @@ def registro(cliente_id, corte_id, usuario_id,
                     # Ya no se descuenta inventario al crear la venta
             # El descuento se hará cuando la venta se marque como "entregada"
         # 3. insertar abono inicial si el cliente pago algo
+        #    abonos.corte_id = corte en que ENTRA el dinero (el abierto), no el
+        #    de la venta, igual que POST /abonos. Si la venta es de corte
+        #    futuro, el trigger igual suma a su saldo_inicial, y al abrirse ese
+        #    corte balance_corte_actual resta las transferencias como
+        #    transferencia_adelantada (exige a.corte_id <> v.corte_id).
         if abonos_iniciales:
+            c.execute("SELECT id FROM cortes WHERE estado = 'abierto' LIMIT 1")
+            fila_abierto = c.fetchone()
+            corte_abono = fila_abierto[0] if fila_abierto else corte_id
             for abono in abonos_iniciales:
                 if abono.get("monto", 0) <= 0:
                     continue
@@ -829,7 +837,7 @@ def registro(cliente_id, corte_id, usuario_id,
                     VALUES (%s, %s, %s, %s, NOW(), %s, %s, %s, %s)
                 """, (
                     venta_id,
-                    corte_id,
+                    corte_abono,
                     usuario_id,
                     abono["monto"],
                     abono.get("observacion", None),
