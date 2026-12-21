@@ -234,25 +234,45 @@ def entregadas_en_cocina_por_confirmar():
     Ventas que cocina ya entrego pero que el admin aun no marca 'entregada'
     (alimenta el aviso "la venta X fue entregada en cocina" del modulo de ventas).
     Desaparecen solas cuando el admin la marca entregada o la anula.
+
+    Incluye el estado del pago AL DOMICILIARIO (compras categoria='domicilio')
+    para que el admin sepa si ya puede confirmar la entrega.
     """
     with cursor_ctx() as c:
         c.execute("""
-            SELECT id, nombre_cliente, entregada_cocina_at
-            FROM ventas
-            WHERE estado = 'pendiente'
-              AND entregada_cocina_at IS NOT NULL
-              AND COALESCE(eliminada, 0) = 0
-            ORDER BY entregada_cocina_at DESC
+            SELECT v.id, v.nombre_cliente, v.entregada_cocina_at,
+                   v.valor_domicilio,
+                   COALESCE(dc.dom_comprado, 0) AS domicilio_pagado_compra,
+                   GREATEST(v.valor_domicilio - COALESCE(dc.dom_comprado, 0), 0) AS domicilio_pendiente_compra,
+                   CASE WHEN v.valor_domicilio > 0
+                             AND COALESCE(dc.dom_comprado, 0) >= v.valor_domicilio
+                        THEN 1 ELSE 0 END AS domicilio_compra_completa
+            FROM ventas v
+            LEFT JOIN (
+                SELECT venta_id, COALESCE(SUM(total), 0) AS dom_comprado
+                FROM compras
+                WHERE categoria = 'domicilio' AND eliminada = 0
+                GROUP BY venta_id
+            ) dc ON dc.venta_id = v.id
+            WHERE v.estado = 'pendiente'
+              AND v.entregada_cocina_at IS NOT NULL
+              AND COALESCE(v.eliminada, 0) = 0
+            ORDER BY v.entregada_cocina_at DESC
         """)
         filas = c.fetchall()
 
     resultado = []
-    for venta_id, nombre_cliente, marca in filas:
+    for (venta_id, nombre_cliente, marca, valor_domicilio,
+         pagado, pendiente, completa) in filas:
         local = _a_bogota(marca)
         resultado.append({
             "id": venta_id,
             "nombre_cliente": nombre_cliente,
             "entregada_cocina_at": str(marca),                        # UTC, como el resto de la API
             "hora_local": local.strftime("%H:%M") if local else None,  # ya en hora Colombia
+            "valor_domicilio": float(valor_domicilio or 0),
+            "domicilio_pagado_compra": float(pagado or 0),
+            "domicilio_pendiente_compra": float(pendiente or 0),
+            "domicilio_compra_completa": bool(completa),
         })
     return resultado
