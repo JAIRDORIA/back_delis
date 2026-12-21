@@ -282,3 +282,44 @@ Pedido del cliente: cada empleado hace productos distintos. En el panel de produ
 ### Esquema
 - Tabla nueva `empleado_productos (empleado_id, producto_id, created_at)`, con PK compuesta y FKs a `empleados`/`productos`. Script: `migracion_empleado_productos.sql`; se corre a mano en prueba y luego en producción, **antes** de desplegar el backend.
 - Las asignaciones de empleados no se registran en `auditoria` (el CRUD de empleados nunca lo hizo).
+
+---
+
+## 17. Mover una venta al próximo corte desde el modal de editar venta (2026-12-20)
+
+La venta se puede crear en el corte abierto o en el próximo corte (`POST /ventas` recibe `corte_id`), pero el modal de editar venta no permitía cambiarlo después. Ahora `PUT /ventas/<id>/detalle` acepta `corte_id` **opcional** (el mismo endpoint que usa `EditarVentaModal`).
+
+### Contrato
+- **ausente** o igual al corte actual → conserva el corte (compatibilidad con el frontend actual).
+- entero > 0 distinto → mueve la venta **solo del corte abierto al corte futuro (próximo corte)**.
+  - `corte_id` no entero o ≤ 0 → **400** `{"mensaje": "corte_id debe ser un entero mayor a 0"}`.
+  - corte inexistente → **404**.
+  - venta que no está en el corte abierto, o corte destino que no está `futuro` → **400**.
+  - inconsistencia entre `SUM(abonos)`/`movimientos_caja` y `total_abonado` → **400** y no cambia nada.
+- `GET /ventas/<id>/detalle` ya devuelve `corte_id` para precargar el selector. El input visual del modal vive en el repositorio del frontend.
+
+### Reglas del traspaso (mismas que `fix_mover_ventas_a_corte_futuro.sql`)
+- Todo ocurre en la misma transacción de `actualizar_detalle_venta` (`FOR UPDATE` sobre la venta y el corte futuro).
+- Valida que los movimientos de caja de sus abonos estén en el corte abierto y que su neto cuadre con `total_abonado`.
+- Borra los `movimientos_caja` de los abonos de esa venta en el corte abierto (conceptos `abono`/`venta` y ajustes de corrección/eliminación de sus abonos).
+- Suma `total_abonado` a `cortes.saldo_inicial` del corte futuro y actualiza `ventas.corte_id`.
+- No toca `abonos.corte_id` (el dinero entró en el corte abierto, y `transferencia_adelantada` depende de ello), ni las compras de domicilio, ni el inventario.
+- Registra en `auditoria` (usuario del token) con corte anterior, movimientos eliminados y monto sumado al saldo inicial.
+- Una vez en el corte futuro no se puede devolver al abierto por este endpoint.
+
+### Archivos
+- `controllers/venta_controller.py` → `cntActualizarDetalle` valida `corte_id` (entero > 0; 404 si no existe) y pasa `usuario_id = g.usuario["id"]`.
+- `services/ventas_services.py` → `actualizar_detalle_venta(..., corte_id=None, usuario_id=None)`.
+- `swagger.json` actualizado.
+- **Sin cambios de esquema ni migración SQL.**
+
+---
+
+## 18. `domicilios_cobrados` del balance atribuido al corte de la venta (2026-12-20)
+
+Pedido del cliente: si un cliente paga el domicilio de una venta del próximo corte durante el corte abierto actual, ese cobro debe aparecer en `DOMICILIOS COBRADOS` al abrirse el corte de la venta (no quedarse en el corte donde entró el dinero).
+
+- **Cambio:** en `services/cortes_services.py` → `balance_corte_actual()`, la consulta de `domicilios_cobrados` ahora filtra `v.corte_id = %s` (corte de la venta) en vez de `a.corte_id = %s` (corte del abono). Sigue exigiendo `a.es_domicilio = 1` y `v.estado IN ('pendiente', 'entregada')`.
+- **Efecto:** al abrir el corte #13, los domicilios cobrados durante el #12 para ventas del #13 ya aparecen en `DOMICILIOS COBRADOS` del #13; en el #12 dejan de mostrarse. El dinero ya estaba en el `saldo_inicial` del #13 por el trigger de abonos, así que la caja no cambia; solo cambia la atribución del indicador.
+- **Sin cambios en lo demás (decisión confirmada):** `domicilios_pagados` y `compras_domicilios` siguen siendo las compras `categoria='domicilio'` con `compras.corte_id = corte actual` (lo efectivamente pagado en el corte). `diferencia_domicilios = domicilios_cobrados - domicilios_pagados` puede salir negativa en un corte cuando se paga un domicilio cuyo cobro se atribuyó a otro corte.
+- **Archivos:** `services/cortes_services.py`, `swagger.json` (descripción de `domicilios_cobrados`), `ESTRUCTURA_PROYECTO.md` y `diagnostico1.md`. Sin cambios de esquema ni migración SQL.

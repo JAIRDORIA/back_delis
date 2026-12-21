@@ -3252,7 +3252,7 @@
           "Ventas"
         ],
         "summary": "Actualizar detalle de una venta",
-        "description": "Reemplaza el detalle; conserva combo_productos en combos personalizados. También puede editar la dirección propia de este pedido (no modifica la del cliente).",
+        "description": "Reemplaza el detalle; conserva combo_productos en combos personalizados. También puede editar la dirección propia de este pedido (no modifica la del cliente) y, de forma opcional, mover la venta del corte abierto al próximo corte (corte futuro). Al moverla se replica el comportamiento de crear la venta en el corte futuro: se borran los movimientos_caja generados por sus abonos en el corte abierto, se suma total_abonado a cortes.saldo_inicial del corte futuro y se cambia ventas.corte_id; no se toca abonos.corte_id, ni las compras de domicilio, ni el inventario. Solo se permite desde el corte abierto hacia el corte futuro; una venta ya asignada al corte futuro no puede devolverse al abierto por este endpoint.",
         "security": [
           {
             "BearerAuth": []
@@ -3311,6 +3311,12 @@
                     "maxLength": 255,
                     "description": "Dirección propia de este pedido (no modifica la del cliente). Si se omite, se conserva la actual; vacío o null la limpia para que cocina use la dirección del cliente.",
                     "example": "Calle 10 #5-23"
+                  },
+                  "corte_id": {
+                    "type": "integer",
+                    "nullable": true,
+                    "description": "Opcional. Si se omite o es igual al corte actual, la venta conserva su corte. Si se envía y difiere, mueve la venta del corte abierto al corte futuro (próximo corte): borra los movimientos_caja de sus abonos en el corte abierto, suma total_abonado a cortes.saldo_inicial del futuro y cambia ventas.corte_id. Solo permite origen en el corte abierto y destino en el corte futuro.",
+                    "example": 2
                   }
                 },
                 "required": [
@@ -3325,7 +3331,7 @@
             "description": "Detalle actualizado"
           },
           "400": {
-            "description": "Datos inválidos"
+            "description": "Datos inválidos. Incluye corte_id no entero/> 0, venta que no está en el corte abierto, corte destino que no es el futuro, o inconsistencia entre abonos y movimientos_caja al intentar mover la venta."
           },
           "401": {
             "description": "Token inválido o no enviado"
@@ -4797,7 +4803,7 @@
                     },
                     "domicilios_cobrados": {
                       "type": "number",
-                      "description": "Abonos de domicilio (es_domicilio = 1) cobrados en este corte, de ventas pendientes/entregadas. Dinero de paso, no ingreso.",
+                      "description": "Abonos de domicilio (es_domicilio = 1) de ventas cuyo corte es este (ventas.corte_id), pendientes o entregadas, sin importar en qué corte entró el dinero. Incluye los cobrados antes de abrir el corte (venta en futuro, ya sumados al saldo_inicial). Dinero de paso, no ingreso.",
                       "example": 20000
                     },
                     "domicilios_pagados": {

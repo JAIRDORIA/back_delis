@@ -480,3 +480,26 @@ Nueva métrica para la gráfica "Productos sin movimiento". **Sin cambios de esq
 - Verificado en BD de prueba con `balance_corte_actual()` y `saldos_transferencias()` (solo lectura). Retiro/vaciado no se ejecutaron (escriben). En prueba no hay transferencias del corte futuro, así que la resta por cuenta solo se comprobó con la consulta agrupada.
 - Pendiente (no pedido): `POST /prestamos` por transferencia valida contra el saldo completo de la cuenta, así que un préstamo puede usar dinero del próximo corte.
 - **Resuelto el mismo día:** `prestamos_services.obtener_saldo_cuenta` devuelve `(nombre, disponible, saldo_futuro)` con disponible = saldo − dinero del próximo corte en esa cuenta, y `cntRegistrarPrestamo` lo usa (el 400 dice cuánto es del próximo corte). El camino de efectivo (`obtener_disponible_caja`) no cambia: ya solo mira `movimientos_caja` del corte abierto. Probado en prueba (solo lectura).
+
+---
+
+**Actualización 2026-12-20 (mover venta al próximo corte desde el modal de editar venta):**
+
+Pedido: poder mandar una venta ya creada al próximo corte desde el modal de editar venta, igual que se elige el corte al crearla (`POST /ventas`). Decisión confirmada: solo **abierto → próximo corte (futuro)**, replicando `fix_mover_ventas_a_corte_futuro.sql`, y expuesto en `PUT /ventas/<id>/detalle`.
+
+- **Contrato:** `PUT /ventas/<id>/detalle` acepta `corte_id` opcional. Ausente o igual al actual = conserva. Entero > 0 distinto = mueve. Validaciones del controller: no entero/≤ 0 → 400; inexistente → 404. El service valida dentro de la transacción que la venta esté `pendiente`, que su corte actual esté `abierto` y el destino `futuro`; si no → 400. `GET /ventas/<id>/detalle` ya devolvía `corte_id` para precargar el selector.
+- **Traspaso (misma transacción, `FOR UPDATE` sobre la venta y el corte destino):** valida `SUM(abonos) == ventas.total_abonado` y que los `movimientos_caja` de sus abonos (conceptos `abono`/`venta` y ajustes de corrección/eliminación) estén todos en el corte abierto y su neto cuadre con `total_abonado`; si no, 400 sin cambios. Luego borra esos movimientos, suma `total_abonado` a `cortes.saldo_inicial` del futuro y actualiza `ventas.corte_id`. No toca `abonos.corte_id`, compras de domicilio ni inventario. Registra en `auditoria` (usuario del token) con corte anterior, movimientos eliminados y monto sumado.
+- **Archivos:** `controllers/venta_controller.py` (`cntActualizarDetalle`), `services/ventas_services.py` (`actualizar_detalle_venta(..., corte_id=None, usuario_id=None)`), `swagger.json`, `ESTRUCTURA_PROYECTO.md` y `SnackFlow_contexto (1).md` (sección 17).
+- **Verificación:** `py_compile` de controller y service; `swagger.json` parsea con `json.load`; pruebas con cursor simulado (sin BD) de: mover con abonos (borra movimientos, suma `saldo_inicial`, cambia `corte_id`, audita), mover sin abonos, mismo corte/ausente (no-op), origen cerrado, destino no futuro, suma de abonos inconsistente, movimientos en otro corte y neto distinto. Pendiente probar contra la BD de prueba.
+- **Supuestos/límite conocido:** si la venta tiene abonos que ya están en `saldo_inicial` del corte abierto (p. ej. venta que venía del corte futuro anterior), los controles fallan con 400 y no se mueve; ese caso sigue requiriendo ajuste manual. El input visual del modal de editar venta se agrega en el repo del frontend, enviando `corte_id` en el mismo `PUT`.
+
+---
+
+**Actualización 2026-12-20 (`domicilios_cobrados` por corte de la venta):**
+
+El cliente pidió que un domicilio cobrado durante el corte #12 para una venta del próximo corte #13 aparezca en `DOMICILIOS COBRADOS` del #13 al abrirse, con `DOMICILIOS PAGADOS` en 0 y `DIFERENCIA` por ese monto. Antes `balance_corte_actual()` sumaba abonos con `a.corte_id = corte_actual` (corte en que entró el dinero) y esos cobros quedaban en el #12.
+
+- **Código:** `services/cortes_services.py` → la consulta de `domicilios_cobrados` usa `WHERE v.corte_id = %s` (corte de la venta), manteniendo `a.es_domicilio = 1` y `v.estado IN ('pendiente', 'entregada')`. El dinero ya estaba en el `saldo_inicial` del corte de la venta por el trigger de abonos; solo cambia el indicador.
+- **Decisión confirmada:** solo se cambia `domicilios_cobrados`. `domicilios_pagados` y `compras_domicilios` siguen mostrando lo efectivamente pagado en el corte (`compras.corte_id = corte actual`). En cuentas de transferencia, el dinero del próximo corte ya se calculaba por `ventas.corte_id` (estado `futuro`) y `Vaciar cuentas` protege esa parte (solo retira `saldo - saldo_futuro`).
+- **Archivos:** `services/cortes_services.py`, `swagger.json`, `ESTRUCTURA_PROYECTO.md` y `SnackFlow_contexto (1).md` (sección 18).
+- **Verificación:** `py_compile`, `swagger.json` parsea con `json.load` y prueba con cursor simulado de que la consulta de `domicilios_cobrados` filtra por `v.corte_id` y conserva `a.es_domicilio = 1`. Sin cambios de esquema ni migración SQL.
