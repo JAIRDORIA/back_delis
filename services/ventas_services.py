@@ -438,17 +438,23 @@ def serie_diaria_ventas(modo="corte", dias=30):
 
 
 def actualizar_detalle_venta(id, nuevo_detalle, valor_domicilio=None,
-                             direccion_entrega=None, actualizar_direccion=False):
+                             direccion_entrega=None, actualizar_direccion=False,
+                             corte_id=None, usuario_id=None):
     with cursor_ctx() as c:
         # Verificar que la venta existe y está pendiente. FOR UPDATE evita
         # que entren abonos concurrentes mientras se validan los ya pagados.
         c.execute("""
-            SELECT total_abonado, estado, valor_domicilio
+            SELECT total_abonado, estado, valor_domicilio, corte_id
             FROM ventas WHERE id = %s FOR UPDATE
         """, (id,))
         venta = c.fetchone()
         if not venta or venta[1] != 'pendiente':
             return None
+
+        corte_actual_id = venta[3]
+        mover_corte = corte_id is not None and int(corte_id) != int(corte_actual_id)
+        total_abonado = float(venta[0]) if venta[0] is not None else 0.0
+        movs_a_borrar = []
 
         # Domicilio efectivo: el del body o, si no vino, el actual de la BD.
         if valor_domicilio is None:
@@ -478,6 +484,59 @@ def actualizar_detalle_venta(id, nuevo_detalle, valor_domicilio=None,
             raise ValueError(
                 f"valor_domicilio no puede ser menor que el domicilio ya pagado ({pagado_domicilio})"
             )
+
+        if mover_corte:
+            # Solo se permite mover una venta del corte abierto al proximo
+            # corte (futuro). Se replica lo que hacen los triggers de abonos
+            # al crear/abonar una venta futura (ver
+            # fix_mover_ventas_a_corte_futuro.sql): sus abonos no generan
+            # movimientos_caja y su total_abonado suma al saldo_inicial del
+            # corte futuro. Cambiar ventas.corte_id no dispara triggers.
+            c.execute("SELECT estado FROM cortes WHERE id = %s", (corte_actual_id,))
+            fila_origen = c.fetchone()
+            if not fila_origen or fila_origen[0] != 'abierto':
+                raise ValueError("solo puedes mover al próximo corte ventas del corte abierto")
+
+            # Bloquea el corte destino para serializar las sumas a saldo_inicial.
+            c.execute("SELECT estado FROM cortes WHERE id = %s FOR UPDATE", (corte_id,))
+            fila_destino = c.fetchone()
+            if not fila_destino:
+                raise ValueError(f"el corte con id {corte_id} no existe")
+            if fila_destino[0] != 'futuro':
+                raise ValueError("solo puedes mover la venta al próximo corte (estado futuro)")
+
+            if abs((pagado_productos + pagado_domicilio) - total_abonado) > 0.01:
+                raise ValueError(
+                    "no se puede mover la venta: la suma de abonos no coincide con total_abonado"
+                )
+
+            # Mismos movimientos que borra el script manual: los generados por
+            # los abonos de esta venta (y sus ajustes), nunca los de otro corte.
+            patron_correccion = "Correccion abono ID:%"
+            patron_eliminacion = f"Eliminacion abono ID: % de venta ID: {id}"
+            c.execute("""
+                SELECT id, corte_id, tipo, monto
+                FROM movimientos_caja
+                WHERE referencia_id = %s
+                  AND (concepto IN ('abono', 'venta')
+                       OR (concepto = 'ajuste'
+                           AND (descripcion LIKE %s OR descripcion LIKE %s)))
+                FOR UPDATE
+            """, (id, patron_correccion, patron_eliminacion))
+            movs = c.fetchall()
+
+            if any(m[1] != corte_actual_id for m in movs):
+                raise ValueError(
+                    "no se puede mover la venta: tiene movimientos de caja en otro corte"
+                )
+            neto_movs = sum(
+                float(m[3]) if m[2] == 'ingreso' else -float(m[3]) for m in movs
+            )
+            if abs(neto_movs - total_abonado) > 0.01:
+                raise ValueError(
+                    "no se puede mover la venta: los movimientos de caja no cuadran con total_abonado"
+                )
+            movs_a_borrar = [m[0] for m in movs]
 
         # Borrar el detalle actual
         c.execute("DELETE FROM venta_detalle WHERE venta_id = %s", (id,))
@@ -511,21 +570,64 @@ def actualizar_detalle_venta(id, nuevo_detalle, valor_domicilio=None,
                 combo_productos_json
             ))
 
-        # Actualizar total = detalle + domicilio efectivo, y el domicilio.
+        # Traspaso de corte: borrar movimientos de caja de los abonos y sumar
+        # total_abonado al saldo_inicial del corte futuro. NO se toca
+        # abonos.corte_id (el dinero entro en el corte abierto) ni las compras
+        # de domicilio ni el inventario.
+        if mover_corte:
+            if movs_a_borrar:
+                marcadores = ", ".join(["%s"] * len(movs_a_borrar))
+                c.execute(
+                    f"DELETE FROM movimientos_caja WHERE id IN ({marcadores})",
+                    tuple(movs_a_borrar),
+                )
+            c.execute("""
+                UPDATE cortes
+                SET saldo_inicial = saldo_inicial + %s
+                WHERE id = %s AND estado = 'futuro'
+            """, (total_abonado, corte_id))
+
+        # Actualizar total = detalle + domicilio efectivo, el domicilio y,
+        # solo si se movio, el corte de la venta.
         # direccion_entrega solo se escribe si vino en el body (ausente =
         # conserva la actual; vacio se normaliza a NULL en el controller).
         # NUNCA se toca clientes.direccion: es la direccion propia del pedido.
+        corte_guardar = corte_id if mover_corte else corte_actual_id
         if actualizar_direccion:
             c.execute("""
                 UPDATE ventas
-                SET total = %s, valor_domicilio = %s, direccion_entrega = %s
+                SET total = %s, valor_domicilio = %s, direccion_entrega = %s,
+                    corte_id = %s
                 WHERE id = %s
             """, (nuevo_total_detalle + valor_domicilio, valor_domicilio,
-                  direccion_entrega, id))
+                  direccion_entrega, corte_guardar, id))
         else:
             c.execute("""
-                UPDATE ventas SET total = %s, valor_domicilio = %s WHERE id = %s
-            """, (nuevo_total_detalle + valor_domicilio, valor_domicilio, id))
+                UPDATE ventas
+                SET total = %s, valor_domicilio = %s, corte_id = %s
+                WHERE id = %s
+            """, (nuevo_total_detalle + valor_domicilio, valor_domicilio,
+                  corte_guardar, id))
+
+        if mover_corte and usuario_id is not None:
+            c.execute("""
+                INSERT INTO auditoria (usuario_id, accion, tabla_afectada, registro_id,
+                                       descripcion, datos_anteriores, datos_nuevos)
+                VALUES (%s, 'UPDATE', 'ventas', %s, %s, %s, %s)
+            """, (
+                usuario_id,
+                id,
+                f"Venta #{id} movida del corte {corte_actual_id} al corte futuro {corte_id}",
+                json.dumps({
+                    "corte_id": corte_actual_id,
+                    "total_abonado": total_abonado,
+                    "movimientos_caja_eliminados": movs_a_borrar,
+                }),
+                json.dumps({
+                    "corte_id": corte_id,
+                    "saldo_inicial_sumar": total_abonado,
+                }),
+            ))
 
         current_app.mysql.connection.commit()
 

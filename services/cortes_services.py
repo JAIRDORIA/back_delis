@@ -268,13 +268,16 @@ def balance_corte_actual():
         # total_compras se mantiene = suma de ambas (mismo numero de antes).
         total_compras = compras_insumos + compras_domicilios
 
-        # Domicilios cobrados al cliente en el corte (abonos es_domicilio = 1).
-        # Mismo perimetro que total_efectivo/total_transferencia.
+        # Domicilios cobrados al cliente de ventas de ESTE corte
+        # (abonos es_domicilio = 1). Se agrupa por el corte de la VENTA
+        # (v.corte_id), no por abonos.corte_id: si el domicilio se cobro
+        # antes de abrir el corte (venta en futuro), el trigger ya lo sumo
+        # al saldo_inicial de este corte y debe aparecer aqui al abrirse.
         c.execute("""
             SELECT COALESCE(SUM(a.monto), 0)
             FROM abonos a
             JOIN ventas v ON v.id = a.venta_id
-            WHERE a.corte_id = %s
+            WHERE v.corte_id = %s
               AND a.es_domicilio = 1
               AND v.estado IN ('pendiente', 'entregada')
         """, (corte_id,))

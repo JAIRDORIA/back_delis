@@ -211,8 +211,21 @@ def cntActualizarDetalle(id):
                 if direccion_entrega == "":
                     direccion_entrega = None
 
+        # corte_id: opcional. Ausente = conserva el corte actual de la venta.
+        # Si viene y difiere del actual, el service solo permite moverla del
+        # corte abierto al proximo corte (futuro).
+        corte_id = None
+        if "corte_id" in data:
+            corte_id = data.get("corte_id")
+            if isinstance(corte_id, bool) or not isinstance(corte_id, int) or corte_id <= 0:
+                return jsonify({"mensaje": "corte_id debe ser un entero mayor a 0"}), 400
+            corte_db = obtener_corte(corte_id)
+            if not corte_db:
+                return jsonify({"mensaje": f"el corte con id {corte_id} no existe"}), 404
+
         resultado = actualizar_detalle_venta(
-            id, detalle, valor_domicilio, direccion_entrega, actualizar_direccion
+            id, detalle, valor_domicilio, direccion_entrega, actualizar_direccion,
+            corte_id=corte_id, usuario_id=g.usuario["id"]
         )
         if resultado is None:
             return jsonify({"mensaje": f"La venta con id {id} no existe o no está pendiente"}), 404
