@@ -2883,7 +2883,7 @@
           "Ventas"
         ],
         "summary": "Actualizar una venta",
-        "description": "Solo desde pendiente; enviar solo el campo a cambiar. estado=entregada descuenta inventario.",
+        "description": "Solo desde pendiente; enviar solo el campo a cambiar. estado=entregada descuenta inventario y, si la venta tiene valor_domicilio > 0, exige que el pago AL DOMICILIARIO esté completo (suma de compras vigentes categoria='domicilio' >= valor_domicilio); si no, responde 400.",
         "security": [
           {
             "BearerAuth": []
@@ -7304,6 +7304,22 @@
                       "hora_local": {
                         "type": "string",
                         "example": "09:35"
+                      },
+                      "valor_domicilio": {
+                        "type": "number",
+                        "example": 5000
+                      },
+                      "domicilio_pagado_compra": {
+                        "type": "number",
+                        "example": 0
+                      },
+                      "domicilio_pendiente_compra": {
+                        "type": "number",
+                        "example": 5000
+                      },
+                      "domicilio_compra_completa": {
+                        "type": "boolean",
+                        "example": false
                       }
                     }
                   }

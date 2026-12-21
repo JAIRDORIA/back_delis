@@ -14,6 +14,11 @@ TOLERANCIA_ERROR = 0.01
 MEDIOS_PAGO = ("efectivo", "transferencia", "otro")
 
 
+class VentaNoEntregable(Exception):
+    """La venta no cumple una regla de negocio para pasar a 'entregada'."""
+    pass
+
+
 def listado_ventas(pagina=1, limite=20, corte_id=None, q=None,cliente_id=None,
                    estados=None, tipos_pago=None):
     offset = (pagina - 1) * limite
@@ -1099,11 +1104,33 @@ def obtener_venta(id):
 def actualizar_venta(id, fecha_entrega, estado):
     with cursor_ctx() as c:
         # Obtener el estado anterior para saber si estamos entregando
-        c.execute("SELECT estado FROM ventas WHERE id = %s", (id,))
+        c.execute("SELECT estado, valor_domicilio FROM ventas WHERE id = %s", (id,))
         venta_anterior = c.fetchone()
         if not venta_anterior:
             return None
         estado_anterior = venta_anterior[0]
+        valor_domicilio = venta_anterior[1] or 0
+
+        # Regla: una venta con domicilio no puede pasar a 'entregada' hasta que
+        # se le haya pagado COMPLETO al domiciliario (compras vigentes con
+        # categoria='domicilio' cuyo total cubra valor_domicilio). Se valida
+        # antes de cualquier UPDATE y en la misma transaccion.
+        if estado == 'entregada' and estado_anterior != 'entregada' and valor_domicilio > 0:
+            c.execute("""
+                SELECT COALESCE(SUM(total), 0)
+                FROM compras
+                WHERE venta_id = %s
+                  AND categoria = 'domicilio'
+                  AND eliminada = 0
+            """, (id,))
+            pagado_domiciliario = c.fetchone()[0] or 0
+            if pagado_domiciliario < valor_domicilio:
+                raise VentaNoEntregable(
+                    "No se puede marcar como entregada: falta pagar al "
+                    "domiciliario (pagado ${:,.0f} de ${:,.0f})".format(
+                        float(pagado_domiciliario), float(valor_domicilio)
+                    )
+                )
 
         # Reprogramacion: si cocina ya la habia marcado entregada y el admin
         # cambia la fecha/hora de entrega dejandola pendiente, se quita la

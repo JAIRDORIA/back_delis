@@ -503,3 +503,13 @@ El cliente pidió que un domicilio cobrado durante el corte #12 para una venta d
 - **Decisión confirmada:** solo se cambia `domicilios_cobrados`. `domicilios_pagados` y `compras_domicilios` siguen mostrando lo efectivamente pagado en el corte (`compras.corte_id = corte actual`). En cuentas de transferencia, el dinero del próximo corte ya se calculaba por `ventas.corte_id` (estado `futuro`) y `Vaciar cuentas` protege esa parte (solo retira `saldo - saldo_futuro`).
 - **Archivos:** `services/cortes_services.py`, `swagger.json`, `ESTRUCTURA_PROYECTO.md` y `SnackFlow_contexto (1).md` (sección 18).
 - **Verificación:** `py_compile`, `swagger.json` parsea con `json.load` y prueba con cursor simulado de que la consulta de `domicilios_cobrados` filtra por `v.corte_id` y conserva `a.es_domicilio = 1`. Sin cambios de esquema ni migración SQL.
+
+---
+
+**Actualización 2026-12-21 (bloqueo de entrega sin pago al domiciliario):** una venta con `valor_domicilio > 0` ya no puede marcarse como `entregada` (`PUT /ventas/<id>`) mientras el pago al domiciliario no esté completo (`SUM(compras.total)` vigentes con `categoria='domicilio'` >= `valor_domicilio`). **Sin cambios de esquema ni migración SQL.**
+- `services/ventas_services.py`: `VentaNoEntregable` + validación dentro de `actualizar_venta` antes de los UPDATE (misma transacción; no descuenta inventario si falla).
+- `controllers/venta_controller.py`: `cntActualizar` captura `VentaNoEntregable` → **400** `{"mensaje": ...}`.
+- `services/pedidos_cocina_service.py` → `entregadas_en_cocina_por_confirmar` agrega `valor_domicilio`, `domicilio_pagado_compra`, `domicilio_pendiente_compra` y `domicilio_compra_completa`.
+- Frontend (`SNACK_FLOW`): botón de la motico "Pagar domiciliario" en la sección Domicilio del modal detalle venta; `Entregar`/`Sí, entregar` bloqueados y el modal de confirmación ofrece pagar. `ModalCompra` acepta `zIndex` para quedar sobre el detalle.
+- `swagger.json`: `PUT /ventas/{id}` documenta el 400 y `/pedidos-cocina/por-confirmar` los campos nuevos.
+- Verificado con `py_compile`, `json.load` de swagger, eslint/vite build del frontend y prueba del service con cursor simulado (sin BD): bloquea pago 0 y parcial, deja pasar pago completo y ventas sin domicilio. Falta probar contra la BD de prueba.

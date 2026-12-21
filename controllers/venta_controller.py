@@ -5,6 +5,7 @@ from services.cortes_services import obtener_corte ,obtener_corte_abierto, obten
 from services.usuarios_servicies import obtener_usuario
 from datetime import datetime
 from services.ventas_services import obtener_venta_detalle,actualizar_detalle_venta,ventas_por_dia_semana
+from services.ventas_services import VentaNoEntregable
 from services.ventas_services import serie_diaria_ventas, MAX_DIAS_SERIE, ventas_con_domicilio
 from services.medios_pago_services import resolver_medio_pago, MedioPagoInvalido
 from zoneinfo import ZoneInfo
@@ -483,6 +484,8 @@ def cntActualizar(id):
         resultado = actualizar_venta(id, fecha_entrega, estado)
         return jsonify({"mensaje": "venta actualizada", "datos": resultado}), 200
 
+    except VentaNoEntregable as e:
+        return jsonify({"mensaje": str(e)}), 400
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

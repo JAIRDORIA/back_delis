@@ -323,3 +323,20 @@ Pedido del cliente: si un cliente paga el domicilio de una venta del próximo co
 - **Efecto:** al abrir el corte #13, los domicilios cobrados durante el #12 para ventas del #13 ya aparecen en `DOMICILIOS COBRADOS` del #13; en el #12 dejan de mostrarse. El dinero ya estaba en el `saldo_inicial` del #13 por el trigger de abonos, así que la caja no cambia; solo cambia la atribución del indicador.
 - **Sin cambios en lo demás (decisión confirmada):** `domicilios_pagados` y `compras_domicilios` siguen siendo las compras `categoria='domicilio'` con `compras.corte_id = corte actual` (lo efectivamente pagado en el corte). `diferencia_domicilios = domicilios_cobrados - domicilios_pagados` puede salir negativa en un corte cuando se paga un domicilio cuyo cobro se atribuyó a otro corte.
 - **Archivos:** `services/cortes_services.py`, `swagger.json` (descripción de `domicilios_cobrados`), `ESTRUCTURA_PROYECTO.md` y `diagnostico1.md`. Sin cambios de esquema ni migración SQL.
+
+---
+
+## 19. Pago al domiciliario obligatorio antes de marcar una venta como "entregada" (2026-12-21)
+
+### Regla
+- Una venta con `valor_domicilio > 0` **no puede pasar a `estado = 'entregada'`** hasta que el pago AL DOMICILIARIO esté completo: `SUM(compras.total)` con `categoria = 'domicilio'`, `eliminada = 0` y `venta_id` de esa venta debe ser `>= ventas.valor_domicilio`.
+- Se aplica solo al paso `pendiente → entregada`; las ventas sin domicilio (`valor_domicilio = 0`) no se ven afectadas. El pago parcial no desbloquea (misma definición de "pagado" que `domicilio_compra_completa`).
+- `PUT /ventas/<id>` responde **400** `{"mensaje": "No se puede marcar como entregada: falta pagar al domiciliario (pagado $X de $Y)"}` y no ejecuta ningún UPDATE ni descuenta inventario.
+
+### Implementación
+- `services/ventas_services.py`: clase `VentaNoEntregable`; `actualizar_venta` lee `estado, valor_domicilio` y valida con un `SELECT COALESCE(SUM(total), 0) FROM compras WHERE venta_id = %s AND categoria = 'domicilio' AND eliminada = 0` dentro de la misma transacción, antes de cualquier UPDATE.
+- `controllers/venta_controller.py`: `cntActualizar` captura `VentaNoEntregable` → 400 con `mensaje`.
+- `services/pedidos_cocina_service.py` → `entregadas_en_cocina_por_confirmar` agrega `valor_domicilio`, `domicilio_pagado_compra`, `domicilio_pendiente_compra` y `domicilio_compra_completa` (aditivo) para que el aviso "por confirmar" sepa si ya se puede confirmar la entrega.
+- Frontend (repositorio `SNACK_FLOW`): botón `Motorbike` "Pagar domiciliario" dentro de la sección violeta **Domicilio → Pago al domiciliario** del modal detalle venta; `Entregar` deshabilitado con aviso mientras el pago esté incompleto; el modal de confirmación de entrega (abierto desde la tabla, el aviso por confirmar o el detalle) bloquea "Sí, entregar" y ofrece "Pagar domiciliario". `ModalCompra` acepta `zIndex` para abrirse sobre el detalle (`z-[70]`).
+- `swagger.json`: contrato de `PUT /ventas/{id}` y campos nuevos de `GET /pedidos-cocina/por-confirmar`.
+- **Sin cambios de esquema ni migración SQL.**
