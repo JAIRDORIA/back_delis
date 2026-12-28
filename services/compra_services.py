@@ -71,7 +71,8 @@ def _compra_existe(cursor, id):
     cursor.execute("SELECT id FROM compras WHERE id = %s AND eliminada = 0", (id,))
     return cursor.fetchone() is not None
 
-def listado_compra(pagina=1, limite=20, corte_id=None, busqueda=None, categoria=None):
+def listado_compra(pagina=1, limite=20, corte_id=None, busqueda=None, categoria=None,
+                   proveedor_id=None):
     try:
         offset = (pagina - 1) * limite
 
@@ -81,6 +82,10 @@ def listado_compra(pagina=1, limite=20, corte_id=None, busqueda=None, categoria=
         if categoria:
             where += " AND c.categoria = %s"
             params.append(categoria)
+
+        if proveedor_id is not None:
+            where += " AND c.proveedor_id = %s"
+            params.append(proveedor_id)
 
         if busqueda:
             where += " AND (c.descripcion LIKE %s OR p.nombre LIKE %s OR CAST(c.id AS CHAR) = %s)"
@@ -94,8 +99,8 @@ def listado_compra(pagina=1, limite=20, corte_id=None, busqueda=None, categoria=
             """, tuple(params))
             total = cursor.fetchone()[0]
 
-            # Resumen global del corte: no depende de q, de la categoria ni de
-            # la paginacion. Los totales van separados por categoria.
+            # Resumen global del corte: no depende de q, de la categoria, del
+            # proveedor ni de la paginacion. Los totales van separados por categoria.
             cursor.execute("""
                 SELECT COUNT(*),
                        COALESCE(SUM(total), 0),

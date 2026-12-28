@@ -6474,7 +6474,7 @@
           "Compras"
         ],
         "summary": "Listar compras",
-        "description": "Paginado. Si no se envia corte_id se usa el corte abierto. Filtra por categoria ('insumo' | 'domicilio'). `resumen` se calcula sobre todas las compras no eliminadas del corte, sin importar `q`, `categoria` ni la pagina, y trae los totales separados por categoria.",
+        "description": "Paginado. Si no se envia corte_id se usa el corte abierto. Filtra por categoria ('insumo' | 'domicilio') y por proveedor_id. `resumen` se calcula sobre todas las compras no eliminadas del corte, sin importar `q`, `categoria`, `proveedor_id` ni la pagina, y trae los totales separados por categoria.",
         "security": [
           {
             "BearerAuth": []
@@ -6535,6 +6535,17 @@
               "example": "domicilio"
             },
             "description": "Filtra el listado por categoria. Si no viene, devuelve ambas."
+          },
+          {
+            "name": "proveedor_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "example": 3
+            },
+            "description": "Filtra el listado por proveedor (entero > 0). Si no viene, devuelve todos."
           }
         ],
         "responses": {
@@ -6661,7 +6672,7 @@
                         },
                         "por_categoria": {
                           "type": "object",
-                          "description": "Totales del corte separados por categoria (no dependen de `q`, `categoria` ni la pagina).",
+                          "description": "Totales del corte separados por categoria (no dependen de `q`, `categoria`, `proveedor_id` ni la pagina).",
                           "properties": {
                             "insumo": {
                               "type": "object",
