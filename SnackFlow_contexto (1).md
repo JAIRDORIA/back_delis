@@ -340,3 +340,17 @@ Pedido del cliente: si un cliente paga el domicilio de una venta del próximo co
 - Frontend (repositorio `SNACK_FLOW`): botón `Motorbike` "Pagar domiciliario" dentro de la sección violeta **Domicilio → Pago al domiciliario** del modal detalle venta; `Entregar` deshabilitado con aviso mientras el pago esté incompleto; el modal de confirmación de entrega (abierto desde la tabla, el aviso por confirmar o el detalle) bloquea "Sí, entregar" y ofrece "Pagar domiciliario". `ModalCompra` acepta `zIndex` para abrirse sobre el detalle (`z-[70]`).
 - `swagger.json`: contrato de `PUT /ventas/{id}` y campos nuevos de `GET /pedidos-cocina/por-confirmar`.
 - **Sin cambios de esquema ni migración SQL.**
+
+---
+
+## 20. Filtro por proveedor en el listado de compras (2026-12-22)
+
+### Problema
+El filtro de **Proveedor** de `Compras.jsx` se aplicaba en el cliente sobre la página ya paginada (`compras.filter(...)`), así que el backend no lo conocía: `total`/`total_paginas` seguían contando todas las compras y el usuario debía recorrer páginas vacías hasta encontrar las del proveedor.
+
+### Cambio
+- `GET /compras/` acepta `proveedor_id` opcional (entero > 0). Se valida en `compra_controller.cntListadoCompra` (400 con `mensaje` si no es entero o es ≤ 0).
+- `compra_services.listado_compra` agrega `AND c.proveedor_id = %s` al `COUNT` y al `SELECT` paginado. El `resumen` global del corte no cambia (sigue sin depender de `q`, `categoria`, `proveedor_id` ni página).
+- Frontend (`SNACK_FLOW`): `getCompras` envía `proveedor_id`; `useComprasStore` guarda `proveedorFiltro` y lo conserva en las recargas; `Compras.jsx` filtra en servidor y elimina el `filter` local.
+- `swagger.json` actualizado con el nuevo query param.
+- **Sin cambios de esquema ni migración SQL.**

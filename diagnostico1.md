@@ -513,3 +513,11 @@ El cliente pidió que un domicilio cobrado durante el corte #12 para una venta d
 - Frontend (`SNACK_FLOW`): botón de la motico "Pagar domiciliario" en la sección Domicilio del modal detalle venta; `Entregar`/`Sí, entregar` bloqueados y el modal de confirmación ofrece pagar. `ModalCompra` acepta `zIndex` para quedar sobre el detalle.
 - `swagger.json`: `PUT /ventas/{id}` documenta el 400 y `/pedidos-cocina/por-confirmar` los campos nuevos.
 - Verificado con `py_compile`, `json.load` de swagger, eslint/vite build del frontend y prueba del service con cursor simulado (sin BD): bloquea pago 0 y parcial, deja pasar pago completo y ventas sin domicilio. Falta probar contra la BD de prueba.
+
+---
+
+**Actualización 2026-12-22 (filtro por proveedor en compras):** el filtro de proveedor de `Compras.jsx` filtraba en el cliente solo la página actual, provocando páginas vacías. **Sin cambios de esquema ni migración SQL.**
+- `GET /compras/` acepta `proveedor_id` opcional (entero > 0; 400 con `mensaje` si es inválido). `listado_compra` agrega `AND c.proveedor_id = %s` al `COUNT` y al `SELECT`; `resumen` sigue siendo global del corte.
+- Frontend (`SNACK_FLOW`): `getCompras` envía `proveedor_id`, `useComprasStore` conserva `proveedorFiltro` en todas las recargas y `Compras.jsx` elimina el filtro local y vuelve a página 1 al cambiar proveedor.
+- `swagger.json`, `ESTRUCTURA_PROYECTO.md` y `SnackFlow_contexto (1).md` (sección 20) actualizados.
+- Verificación: `py_compile`, `json.load` de `swagger.json`, prueba de `listado_compra` con cursor simulado (SQL/params con `proveedor_id` y sin él) y build/lint del frontend.

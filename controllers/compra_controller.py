@@ -15,6 +15,16 @@ def cntListadoCompra():
         busqueda  = (request.args.get("q", "", type=str) or "").strip() or None
         categoria = (request.args.get("categoria", "", type=str) or "").strip().lower() or None
 
+        proveedor_id = None
+        proveedor_raw = request.args.get("proveedor_id", None)
+        if proveedor_raw not in (None, ""):
+            try:
+                proveedor_id = int(proveedor_raw)
+            except (TypeError, ValueError):
+                return jsonify({"mensaje": "proveedor_id debe ser un entero mayor a 0"}), 400
+            if proveedor_id <= 0:
+                return jsonify({"mensaje": "proveedor_id debe ser un entero mayor a 0"}), 400
+
         if pagina < 1:
             return jsonify({"mensaje": "la pagina debe ser mayor a 0"}), 400
         if limite < 1 or limite > 100:
@@ -36,7 +46,9 @@ def cntListadoCompra():
             if not corte_db:
                 return jsonify({"mensaje": f"el corte con id {corte_id} no existe"}), 404
 
-        datos = listado_compra(pagina, limite, corte_id, busqueda, categoria)
+        datos = listado_compra(
+            pagina, limite, corte_id, busqueda, categoria, proveedor_id=proveedor_id
+        )
         return jsonify(datos), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500
