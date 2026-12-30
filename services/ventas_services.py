@@ -121,7 +121,8 @@ def listado_ventas(pagina=1, limite=20, corte_id=None, q=None,cliente_id=None,
                    GREATEST(v.valor_domicilio - COALESCE(dc.dom_comprado, 0), 0) AS domicilio_pendiente_compra,
                    CASE WHEN v.valor_domicilio > 0
                              AND COALESCE(dc.dom_comprado, 0) >= v.valor_domicilio
-                        THEN 1 ELSE 0 END AS domicilio_compra_completa
+                        THEN 1 ELSE 0 END AS domicilio_compra_completa,
+                   v.recoge_en_local
             FROM ventas v
             JOIN clientes cl ON cl.id = v.cliente_id
             JOIN cortes co ON co.id = v.corte_id
@@ -166,6 +167,7 @@ def listado_ventas(pagina=1, limite=20, corte_id=None, q=None,cliente_id=None,
             domicilio_pagado_compra   = p[16],
             domicilio_pendiente_compra= p[17],
             domicilio_compra_completa = bool(p[18]),
+            recoge_en_local           = bool(p[19]),
         ).to_dict()
         lista.append(venta)
 
@@ -648,7 +650,8 @@ def obtener_venta_detalle(id):
             SELECT v.id, v.cliente_id, cl.nombre, v.corte_id,
                    v.usuario_id, v.fecha_venta, v.fecha_entrega,
                    v.total, v.valor_domicilio, v.total_abonado,
-                   v.saldo_pendiente, v.estado, v.direccion_entrega
+                   v.saldo_pendiente, v.estado, v.direccion_entrega,
+                   v.recoge_en_local
             FROM ventas v
             JOIN clientes cl ON cl.id = v.cliente_id
             WHERE v.id = %s
@@ -747,6 +750,7 @@ def obtener_venta_detalle(id):
         "saldo_pendiente" : float(venta[10]),
         "estado"          : venta[11],
         "direccion_entrega": venta[12],
+        "recoge_en_local" : bool(venta[13]),
         "detalle"         : [
             {
                 "producto_id"    : d[0],
@@ -880,7 +884,7 @@ def descontar_inventario_combo_personalizado(productos_personalizados, cantidad_
             
 def registro(cliente_id, corte_id, usuario_id,
              fecha_entrega, total, detalle, abonos_iniciales=None, observacion=None,
-             direccion_entrega=None, valor_domicilio=0):
+             direccion_entrega=None, valor_domicilio=0, recoge_en_local=False):
     with cursor_ctx() as c:
         c.execute("SELECT nombre FROM clientes WHERE id = %s", (cliente_id,))
         cliente = c.fetchone()
@@ -889,10 +893,12 @@ def registro(cliente_id, corte_id, usuario_id,
         c.execute("""
             INSERT INTO ventas (cliente_id, corte_id, usuario_id,
                                 fecha_entrega, direccion_entrega, total,
-                                nombre_cliente, observacion, valor_domicilio)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                nombre_cliente, observacion, valor_domicilio,
+                                recoge_en_local)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """, (cliente_id, corte_id, usuario_id, fecha_entrega, direccion_entrega,
-              total, nombre_cliente, observacion, valor_domicilio))
+              total, nombre_cliente, observacion, valor_domicilio,
+              1 if recoge_en_local else 0))
 
 
         venta_id = c.lastrowid
@@ -1077,7 +1083,8 @@ def obtener_venta(id):
         c.execute("""
             SELECT v.id, v.cliente_id, c.nombre, v.corte_id, v.usuario_id,
                    v.fecha_venta, v.fecha_entrega, v.total, v.valor_domicilio,
-                   v.total_abonado, v.saldo_pendiente, v.estado, v.observacion
+                   v.total_abonado, v.saldo_pendiente, v.estado, v.observacion,
+                   v.recoge_en_local
             FROM ventas v
             JOIN clientes c ON c.id = v.cliente_id
             WHERE v.id = %s
@@ -1098,6 +1105,7 @@ def obtener_venta(id):
             "saldo_pendiente" : float(venta[10]),
             "estado"          : venta[11],
             "observacion"     : venta[12],
+            "recoge_en_local" : bool(venta[13]),
         }
     return None
 

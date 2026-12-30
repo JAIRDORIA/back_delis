@@ -354,3 +354,18 @@ El filtro de **Proveedor** de `Compras.jsx` se aplicaba en el cliente sobre la p
 - Frontend (`SNACK_FLOW`): `getCompras` envía `proveedor_id`; `useComprasStore` guarda `proveedorFiltro` y lo conserva en las recargas; `Compras.jsx` filtra en servidor y elimina el `filter` local.
 - `swagger.json` actualizado con el nuevo query param.
 - **Sin cambios de esquema ni migración SQL.**
+
+---
+
+## 21. Venta con recogida en el local (`ventas.recoge_en_local`, 2026-12-30, rama `cambio_recoge_local`)
+
+### Cambio
+- **Esquema:** `ventas.recoge_en_local TINYINT(1) NOT NULL DEFAULT 0` (1 = el cliente pasa a buscar el pedido al local). Migración `migracion_ventas_recoge_en_local.sql` (idempotente, con rollback y comprobación); se corre **antes** de desplegar el backend.
+- `POST /ventas/`: campo opcional `recoge_en_local` (booleano estricto, default `false`). Si es `true`: `direccion_entrega` se guarda `NULL` (no se aplica la regla que copia la dirección al cliente) y `valor_domicilio` debe ser `0` (si > 0 → 400). Se persiste en `registro()`.
+- `GET /ventas/` (modelo `Ventas` y `to_dict`), `GET /ventas/<id>/detalle`, `GET /ventas/<id>` y `GET /pedidos-cocina/` devuelven `recoge_en_local` booleano (aditivo).
+- `PUT /ventas/<id>/detalle`: sin cambios; no toca `recoge_en_local` (se conserva al editar).
+- `swagger.json`: `recoge_en_local` en el body de `POST /ventas/` y en las respuestas de listado, detalle y `/pedidos-cocina/`.
+- Frontend (`SNACK_FLOW`, rama `cambio_congelado`): dirección obligatoria precargada y editable en Nueva Venta, checkbox "El cliente pasa a buscar el pedido al local" (oculta/limpia domicilio), modal de confirmación de dirección/recogida antes de registrar, badge "Recoge en el local" en el panel de cocina y en el detalle de venta.
+
+### Verificación
+- `py_compile` de los archivos tocados, `json.load` de `swagger.json` y build del frontend. Falta probar contra la BD de prueba (correr la migración primero).

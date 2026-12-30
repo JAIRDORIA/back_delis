@@ -521,3 +521,9 @@ El cliente pidió que un domicilio cobrado durante el corte #12 para una venta d
 - Frontend (`SNACK_FLOW`): `getCompras` envía `proveedor_id`, `useComprasStore` conserva `proveedorFiltro` en todas las recargas y `Compras.jsx` elimina el filtro local y vuelve a página 1 al cambiar proveedor.
 - `swagger.json`, `ESTRUCTURA_PROYECTO.md` y `SnackFlow_contexto (1).md` (sección 20) actualizados.
 - Verificación: `py_compile`, `json.load` de `swagger.json`, prueba de `listado_compra` con cursor simulado (SQL/params con `proveedor_id` y sin él) y build/lint del frontend.
+
+**Actualización 2026-12-30 (venta con recogida en el local):** nueva columna `ventas.recoge_en_local TINYINT(1) NOT NULL DEFAULT 0` (migración `migracion_ventas_recoge_en_local.sql`, idempotente con rollback; ejecutar antes de desplegar).
+- `POST /ventas/` acepta `recoge_en_local` booleano estricto (default false): si es true guarda `direccion_entrega = NULL`, no copia dirección al cliente y responde 400 si `valor_domicilio > 0`.
+- `GET /ventas/`, `GET /ventas/<id>/detalle`, `GET /ventas/<id>` y `GET /pedidos-cocina/` devuelven `recoge_en_local` booleano. `PUT /ventas/<id>/detalle` no lo modifica.
+- `models/venta_model.py`, `services/ventas_services.py`, `controllers/venta_controller.py`, `services/pedidos_cocina_service.py`, `swagger.json` actualizados; frontend muestra chip "Recoge en el local" en cocina y detalle de venta, con confirmación de dirección al crear.
+- Verificación: `py_compile`, `json.load` de swagger y build del frontend. Pendiente probar con BD de prueba tras correr la migración.

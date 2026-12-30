@@ -2717,6 +2717,11 @@
                           },
                           "observacion": {
                             "type": "string"
+                          },
+                          "recoge_en_local": {
+                            "type": "boolean",
+                            "description": "true = el cliente pasa a buscar el pedido al local (sin direccion de entrega y valor_domicilio = 0).",
+                            "example": false
                           }
                         }
                       }
@@ -2844,6 +2849,11 @@
                     "type": "string",
                     "example": "Calle 1 #2-3",
                     "description": "Opcional; solo para este pedido"
+                  },
+                  "recoge_en_local": {
+                    "type": "boolean",
+                    "example": false,
+                    "description": "Opcional (default false). Si es true el cliente pasa a buscar el pedido al local: se ignora direccion_entrega y valor_domicilio debe ser 0."
                   }
                 },
                 "required": [
@@ -3128,6 +3138,10 @@
                     },
                     "direccion_entrega": {
                       "type": "string"
+                    },
+                    "recoge_en_local": {
+                      "type": "boolean",
+                      "example": false
                     },
                     "valor_domicilio": {
                       "type": "number",
@@ -7161,6 +7175,10 @@
                           "direccion_entrega": {
                             "type": "string",
                             "example": "Calle 1 #2-3"
+                          },
+                          "recoge_en_local": {
+                            "type": "boolean",
+                            "example": false
                           },
                           "observacion": {
                             "type": "string"
