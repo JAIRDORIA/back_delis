@@ -309,6 +309,17 @@ def cntregistrar():
             if direccion_entrega == "":
                 direccion_entrega = None
 
+        # recoge_en_local: el cliente pasa a buscar el pedido al local.
+        # Booleano estricto (default False). Si es True: sin direccion y
+        # valor_domicilio obligatoriamente 0.
+        recoge_en_local = request.json.get("recoge_en_local", False)
+        if not isinstance(recoge_en_local, bool):
+            return jsonify({"mensaje": "recoge_en_local debe ser booleano"}), 400
+        if recoge_en_local:
+            if valor_domicilio > 0:
+                return jsonify({"mensaje": "recoge_en_local no permite valor_domicilio mayor a 0"}), 400
+            direccion_entrega = None
+
         
         
         formatos = [
@@ -426,7 +437,7 @@ def cntregistrar():
 
         p = registro(id_cliente, corte, usuario, fecha_entrega,
                      total, detalle, abonos_iniciales, observacion,
-                     direccion_entrega, valor_domicilio)
+                     direccion_entrega, valor_domicilio, recoge_en_local)
         return jsonify({"mensaje": "venta registrada", "datos": p}), 201
 
     except Exception as e:

@@ -5,7 +5,8 @@ class Ventas:
                  total_abonado, saldo_pendiente, estado,observacion,
                  valor_domicilio=None, domicilio_pendiente=None,
                  subtotal_productos=None, domicilio_pagado_compra=None,
-                 domicilio_pendiente_compra=None, domicilio_compra_completa=None):
+                 domicilio_pendiente_compra=None, domicilio_compra_completa=None,
+                 recoge_en_local=None):
         self.id = id
         self.cliente_id = cliente_id
         self.nombre_cliente = nombre_cliente  # ← viene del JOIN
@@ -29,6 +30,8 @@ class Ventas:
         self.domicilio_pagado_compra = domicilio_pagado_compra
         self.domicilio_pendiente_compra = domicilio_pendiente_compra
         self.domicilio_compra_completa = domicilio_compra_completa
+        # True = el cliente pasa a buscar el pedido al local (sin direccion).
+        self.recoge_en_local = bool(recoge_en_local)
 
     def to_dict(self):
         return {
@@ -50,5 +53,6 @@ class Ventas:
             "subtotal_productos"   : float(self.subtotal_productos) if self.subtotal_productos is not None else 0.0,
             "domicilio_pagado_compra"    : float(self.domicilio_pagado_compra) if self.domicilio_pagado_compra is not None else 0.0,
             "domicilio_pendiente_compra" : float(self.domicilio_pendiente_compra) if self.domicilio_pendiente_compra is not None else 0.0,
-            "domicilio_compra_completa"  : bool(self.domicilio_compra_completa)
+            "domicilio_compra_completa"  : bool(self.domicilio_compra_completa),
+            "recoge_en_local"     : bool(self.recoge_en_local)
         }

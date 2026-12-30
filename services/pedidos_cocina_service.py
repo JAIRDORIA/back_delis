@@ -154,7 +154,8 @@ def pedidos_del_dia(fecha_str=None):
                    v.entregada_cocina_at,
                    v.saldo_pendiente,
                    c.identificacion,
-                   COALESCE(NULLIF(TRIM(v.direccion_entrega), ''), c.direccion) AS direccion
+                   COALESCE(NULLIF(TRIM(v.direccion_entrega), ''), c.direccion) AS direccion,
+                   v.recoge_en_local
             FROM ventas v
             LEFT JOIN clientes c ON c.id = v.cliente_id
             WHERE v.estado IN ('pendiente', 'entregada')
@@ -171,13 +172,14 @@ def pedidos_del_dia(fecha_str=None):
 
     pedidos = []
     for (venta_id, nombre_cliente, fecha_entrega, observacion, estado,
-         _marca, saldo_pendiente, celular, direccion) in pendientes:
+         _marca, saldo_pendiente, celular, direccion, recoge_en_local) in pendientes:
         local = _a_bogota(fecha_entrega)
         pedidos.append({
             "id": venta_id,
             "nombre_cliente": nombre_cliente,
             "celular": str(celular).strip() if celular else None,
             "direccion": direccion.strip() if direccion else None,
+            "recoge_en_local": bool(recoge_en_local),
             "saldo_pendiente": float(saldo_pendiente or 0),
             "fecha_entrega": str(fecha_entrega),
             "fecha_entrega_local": local.strftime("%Y-%m-%d") if local else None,
