@@ -651,7 +651,7 @@ def obtener_venta_detalle(id):
                    v.usuario_id, v.fecha_venta, v.fecha_entrega,
                    v.total, v.valor_domicilio, v.total_abonado,
                    v.saldo_pendiente, v.estado, v.direccion_entrega,
-                   v.recoge_en_local
+                   v.recoge_en_local, v.observacion
             FROM ventas v
             JOIN clientes cl ON cl.id = v.cliente_id
             WHERE v.id = %s
@@ -751,6 +751,7 @@ def obtener_venta_detalle(id):
         "estado"          : venta[11],
         "direccion_entrega": venta[12],
         "recoge_en_local" : bool(venta[13]),
+        "observacion"     : venta[14],
         "detalle"         : [
             {
                 "producto_id"    : d[0],

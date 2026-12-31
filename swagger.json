@@ -3143,6 +3143,11 @@
                       "type": "boolean",
                       "example": false
                     },
+                    "observacion": {
+                      "type": "string",
+                      "nullable": true,
+                      "example": "Sin sal en las empanadas"
+                    },
                     "valor_domicilio": {
                       "type": "number",
                       "example": 5000
@@ -7296,6 +7301,98 @@
         }
       }
     },
+    "/pedidos-cocina/{id}/observacion": {
+      "put": {
+        "tags": [
+          "Pedidos Cocina"
+        ],
+        "summary": "Editar observación de un pedido (cocina/admin)",
+        "description": "Actualiza ventas.observacion de un pedido pendiente y no eliminado. Body {\"observacion\": \"texto\" | null}; vacío o solo espacios se guarda como NULL.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "example": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "observacion"
+                ],
+                "properties": {
+                  "observacion": {
+                    "type": "string",
+                    "nullable": true,
+                    "example": "Sin sal en las empanadas"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Operación exitosa",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mensaje": {
+                      "type": "string",
+                      "example": "Observación actualizada"
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "example": 1
+                        },
+                        "observacion": {
+                          "type": "string",
+                          "nullable": true,
+                          "example": "Sin sal en las empanadas"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos inválidos"
+          },
+          "401": {
+            "description": "Token inválido o no enviado"
+          },
+          "403": {
+            "description": "No tienes permisos para esta acción"
+          },
+          "404": {
+            "description": "No encontrado"
+          },
+          "500": {
+            "description": "Error interno del servidor"
+          }
+        }
+      }
+    },
     "/pedidos-cocina/por-confirmar": {
       "get": {
         "tags": [
@@ -7349,6 +7446,11 @@
                       "domicilio_compra_completa": {
                         "type": "boolean",
                         "example": false
+                      },
+                      "observacion": {
+                        "type": "string",
+                        "nullable": true,
+                        "example": "Sin sal en las empanadas"
                       }
                     }
                   }
