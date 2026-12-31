@@ -248,7 +248,8 @@ def entregadas_en_cocina_por_confirmar():
                    GREATEST(v.valor_domicilio - COALESCE(dc.dom_comprado, 0), 0) AS domicilio_pendiente_compra,
                    CASE WHEN v.valor_domicilio > 0
                              AND COALESCE(dc.dom_comprado, 0) >= v.valor_domicilio
-                        THEN 1 ELSE 0 END AS domicilio_compra_completa
+                        THEN 1 ELSE 0 END AS domicilio_compra_completa,
+                   v.observacion
             FROM ventas v
             LEFT JOIN (
                 SELECT venta_id, COALESCE(SUM(total), 0) AS dom_comprado
@@ -265,7 +266,7 @@ def entregadas_en_cocina_por_confirmar():
 
     resultado = []
     for (venta_id, nombre_cliente, marca, valor_domicilio,
-         pagado, pendiente, completa) in filas:
+         pagado, pendiente, completa, observacion) in filas:
         local = _a_bogota(marca)
         resultado.append({
             "id": venta_id,
@@ -276,5 +277,35 @@ def entregadas_en_cocina_por_confirmar():
             "domicilio_pagado_compra": float(pagado or 0),
             "domicilio_pendiente_compra": float(pendiente or 0),
             "domicilio_compra_completa": bool(completa),
+            "observacion": observacion,
         })
     return resultado
+
+
+def actualizar_observacion_cocina(venta_id, observacion):
+    """
+    Actualiza ventas.observacion desde el panel de cocina.
+    Solo permite pedidos 'pendiente' y no eliminados.
+    Devuelve 'ok', 'no_existe' o 'no_pendiente'.
+    """
+    con = current_app.mysql.connection
+    with cursor_ctx() as c:
+        c.execute("""
+            SELECT estado
+            FROM ventas
+            WHERE id = %s AND COALESCE(eliminada, 0) = 0
+        """, (venta_id,))
+        fila = c.fetchone()
+        if not fila:
+            return "no_existe"
+        if fila[0] != "pendiente":
+            return "no_pendiente"
+        c.execute("""
+            UPDATE ventas
+            SET observacion = %s
+            WHERE id = %s
+              AND estado = 'pendiente'
+              AND COALESCE(eliminada, 0) = 0
+        """, (observacion, venta_id))
+        con.commit()
+        return "ok"

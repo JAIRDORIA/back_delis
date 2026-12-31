@@ -369,3 +369,14 @@ El filtro de **Proveedor** de `Compras.jsx` se aplicaba en el cliente sobre la p
 
 ### Verificación
 - `py_compile` de los archivos tocados, `json.load` de `swagger.json` y build del frontend. Falta probar contra la BD de prueba (correr la migración primero).
+
+---
+
+## 22. Observación editable desde cocina (2026-12-31, rama `feature/obser_cocina`)
+
+- **Nuevo endpoint:** `PUT /pedidos-cocina/<id>/observacion` con `@token_requerido_cocina` + `@rol_requerido(["cocina","admin"])`. Body `{"observacion": texto | null}`; `observacion` es obligatorio en el body (400 si falta o no es texto/null), se hace `strip()` y vacío/espacios se guarda como `NULL`. Solo ventas `pendiente` y no eliminadas (404 si no existe, 400 si no está pendiente). Responde 200 `{"mensaje": "Observación actualizada", "datos": {"id", "observacion"}}`. Actualiza `ventas.observacion`; no toca estado, inventario ni auditoría.
+- **`GET /pedidos-cocina/por-confirmar`:** agrega `observacion` a cada ítem (aditivo) para el aviso del admin.
+- **`GET /ventas/<id>/detalle`:** agrega `observacion` (aditivo) desde `obtener_venta_detalle` (columna extra al final del SELECT, `venta[14]`).
+- **Archivos:** `routes/pedidos_cocina_routes.py`, `controllers/pedidos_cocina_controller.py` (`cntActualizarObservacionPedido`), `services/pedidos_cocina_service.py` (`actualizar_observacion_cocina`, `entregadas_en_cocina_por_confirmar`), `services/ventas_services.py` (`obtener_venta_detalle`), `swagger.json`.
+- **Frontend (rama `feature/obser_panel`):** panel de cocina con observación editable en tarjeta y modal; modal "por confirmar" con búsqueda (incluye observación) y observación por fila; detalle de venta muestra observación.
+- **Sin cambios de esquema ni migración SQL.** Verificación: `py_compile`, `json.load` de `swagger.json` y build del frontend. Falta probar contra la BD de prueba.
